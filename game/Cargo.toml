@@ -1,0 +1,57 @@
+[package]
+name = "bloody_roar_pak"
+description = "Three fighting games: their rules, menus, modes and picture, the logic of their game paks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[features]
+default = ["game"]
+# the pak itself: without it, a part of another pak
+game = []
+# the examples draw on the renderer itself
+native = ["dep:kumite_render"]
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+ciborium = { version = "0.2.2", default-features = false, features = ["std"] }
+glam = { version = "=0.34.3", features = ["bytemuck", "libm", "scalar-math", "serde"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+kumite_assets = { path = "../../openkumite/crates/kumite_assets" }
+kumite_audio = { path = "../../openkumite/crates/kumite_audio" }
+kumite_fs = { path = "../../openkumite/crates/kumite_fs" }
+kumite_net = { path = "../../openkumite/crates/kumite_net", features = ["runtime"] }
+kumite_render = { path = "../../openkumite/crates/kumite_render", optional = true }
+kumite_sdk = { path = "../../openkumite/crates/kumite_sdk", features = ["console"] }
+kumite_settings = { path = "../../openkumite/crates/kumite_settings" }
+libm = "=0.2.16"
+log = "0.4"
+ok_pak_common.workspace = true
+pollster = "1"
+postcard = { version = "1.1.3", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+
+[dev-dependencies]
+env_logger = "0.11"
+kumite_assets = { path = "../../openkumite/crates/kumite_assets", features = ["test-data"] }
+
+[[example]]
+name = "cliptest"
+required-features = ["native"]
+
+[[example]]
+name = "fetest"
+required-features = ["native"]
+
+[[example]]
+name = "sim"
+required-features = ["native"]
+
+[lints]
+workspace = true

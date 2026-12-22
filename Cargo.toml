@@ -1,0 +1,74 @@
+[workspace]
+members = ["game"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+ok_pak_common = { path = "../ok_pak_common" }
+ok_br1_converter = { path = "../ok_br1_converter", default-features = false, features = ["runtime"] }
+ok_br2_converter = { path = "../ok_br2_converter", default-features = false, features = ["chd"] }
+ok_br3_converter = { path = "../ok_br3_converter", default-features = false, features = ["runtime"] }
+ok_converter_common = { git = "https://github.com/openkumite/ok_converter_common", branch = "main", default-features = false, features = ["disc"] }
+ok_q3_converter = { git = "https://github.com/openkumite/ok_q3_converter.git", tag = "v0.1.0", default-features = false, features = ["runtime"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+
+[package]
+name = "ok_bloody_roar_pak_builder"
+description = "Makes the game paks of Bloody Roar 1, 2 and 3 for OpenKumite from the player's own discs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pak-bloody-roar"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+ok_pak_common = { workspace = true, features = ["builder"] }
+ok_br1_converter.workspace = true
+ok_br2_converter.workspace = true
+ok_br3_converter.workspace = true
+ok_converter_common.workspace = true
+ok_q3_converter.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ok_br2_converter = { workspace = true, features = ["threads"] }
+ok_br3_converter = { workspace = true, features = ["threads"] }
+
+[dev-dependencies]
+kumite_pak = { path = "../openkumite/crates/kumite_pak" }
+serde_json = "1"
+
+[lints]
+workspace = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# the logic (build_logic.sh)
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
