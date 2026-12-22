@@ -10,19 +10,19 @@ mod app;
 #[cfg(feature = "native")]
 use kumite_settings as _;
 // (a game in a web page meets others through its pak's engine)
+pub mod audio;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod net;
 pub mod present;
 pub mod rules;
-pub use kumite_audio::console as audio;
 /// The renderer: the engine's own for the examples, else the pak's calls to it.
 #[cfg(feature = "native")]
 pub use kumite_render::console as render;
 pub use rules::*;
 #[cfg(not(feature = "native"))]
 pub mod render {
-    pub use kumite_assets::console::output::psx_quad::PsxQuad;
     pub use kumite_sdk::console as lightmapped;
     pub use kumite_sdk::console as ps2;
     pub use kumite_sdk::console::*;
+    pub use ok_pak_assets::console::output::psx_quad::PsxQuad;
 }

@@ -41,7 +41,7 @@ the sky black.
 Install:
 
 ```sh
-okconv-br2 pak IMAGE br2.pak --q3 "<Quake 3>/baseq3" # the game pak with the stages
+cargo run --release -- br2 br2.pak --br2 IMAGE --q3 "<Quake 3>/baseq3" # the game pak with the stages
 ```
 
 The setup screen offers ADD (REPLACE, REMOVE) QUAKE III ARENA MAPS beside the imported game's disc, after an install at

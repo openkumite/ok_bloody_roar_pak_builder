@@ -1,6 +1,6 @@
 # Netplay
 
-This reference uses the original command names. For the integrated host, see [engine services](../../engine.md).
+This reference uses the original command names. For the integrated host, see [engine services](https://github.com/openkumite/openkumite/blob/main/docs/engine.md).
 The packet and timing code lives in [kumite_net](../../../openkumite/crates/kumite_net/src/lockstep).
 The [session adapter](../../game/src/net) negotiates the game settings.
 

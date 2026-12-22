@@ -552,7 +552,7 @@ fn scan(src_dir: &Path) -> Scan {
             .replace("crate::games::bloody_roar::", "crate::")
             .replace("crate::rules::", "crate::")
             .replace("bloody_roar_pak::rules::", "crate::")
-            .replace("kumite_assets::console::", "crate::")
+            .replace("ok_pak_assets::console::", "crate::")
             .replace("crate::console::", "crate::")
             .replace("kumite_net::lockstep::", "crate::net::");
         let code = strip_comments(&text);

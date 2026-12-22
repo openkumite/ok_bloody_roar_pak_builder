@@ -5,4 +5,4 @@
 pub mod fight;
 pub mod frontend;
 pub mod session;
-pub use kumite_assets::console::{assets, base, clock_seed, formats, now, output, perf_now, platform};
+pub use ok_pak_assets::console::{assets, base, clock_seed, formats, now, output, perf_now, platform};

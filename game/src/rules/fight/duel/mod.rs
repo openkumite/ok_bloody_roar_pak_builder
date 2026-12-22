@@ -18,7 +18,7 @@ use crate::rules::fight::move_decision::{self, World};
 use crate::rules::fight::move_script::{self, Ctx};
 use crate::rules::fight::physics;
 
-pub(crate) mod br1;
+pub mod br1;
 pub(crate) mod frame;
 pub(crate) mod hits;
 pub(crate) mod setup;
@@ -331,7 +331,7 @@ pub(crate) fn timers(f: &mut Fighter) {
 
 /// Fighter `f` (script file `ani`) let go out of a throw: F58 0x100000 and F6C 0x860000 (held, attached) cleared and
 /// move `state` started (its script is the caller's to run: `run_start_move`).
-pub(crate) fn release(f: &mut Fighter, ani: &crate::rules::formats::act_ani::Ani, state: i16) {
+pub fn release(f: &mut Fighter, ani: &crate::rules::formats::act_ani::Ani, state: i16) {
     f.flags[F58] &= !0x10_0000;
     f.flags[F6C] &= !0x86_0000;
     move_script::start_move(f, ani, state);
