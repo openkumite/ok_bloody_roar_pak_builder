@@ -1,6 +1,6 @@
 # Console runtime reference
 
-Start with the [shared engine guide](../engine.md) for current paths and build commands.
+Start with the [shared engine guide](https://github.com/openkumite/openkumite/blob/main/docs/engine.md) for current paths and build commands.
 The following notes preserve the original runtime's module names and frame order.
 The source checks in [common](../game/tests/bloody_roar/common/mod.rs) map those
 module names to the application, game library and shared services. See the [glossary](reference/glossary.md)

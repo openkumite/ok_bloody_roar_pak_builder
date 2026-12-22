@@ -22,7 +22,7 @@ bytemuck = { version = "1", features = ["derive"] }
 ciborium = { version = "0.2.2", default-features = false, features = ["std"] }
 glam = { version = "=0.34.3", features = ["bytemuck", "libm", "scalar-math", "serde"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
-kumite_assets = { path = "../../openkumite/crates/kumite_assets" }
+ok_pak_assets = { path = "../../ok_pak_common/assets" }
 kumite_audio = { path = "../../openkumite/crates/kumite_audio" }
 kumite_fs = { path = "../../openkumite/crates/kumite_fs" }
 kumite_net = { path = "../../openkumite/crates/kumite_net", features = ["runtime"] }
@@ -39,7 +39,7 @@ serde_json = "1"
 
 [dev-dependencies]
 env_logger = "0.11"
-kumite_assets = { path = "../../openkumite/crates/kumite_assets", features = ["test-data"] }
+ok_pak_assets = { path = "../../ok_pak_common/assets", features = ["test-data"] }
 
 [[example]]
 name = "cliptest"

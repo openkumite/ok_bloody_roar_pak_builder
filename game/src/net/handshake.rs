@@ -137,7 +137,7 @@ impl Handshake {
     }
 
     /// `nonce`: the session's id (any value, e.g. from the clock); `buttons`: the joiner's own P1 map; `extras`: the
-    /// extra stages whose files it has (`proto::EXTRA_Q3DM17`, `proto::EXTRA_Q3DM6`); `br1`: the imported game's
+    /// extra stages whose files it has (`proto::EXTRA_1`, `proto::EXTRA_2`); `br1`: the imported game's
     /// content id (`SessionStart::br1`, 0 = none); `content`: its game data's (`SessionStart::content`, 0 = none).
     pub fn join(nonce: u32, buttons: [u16; 8], extras: u8, br1: u32, content: u32, now: f64) -> Self {
         Handshake::Join(Join {
@@ -243,7 +243,7 @@ impl Host {
                 }
             };
             match p.msg {
-                Msg::Hello { sim_version, state_version, engine, buttons, t, extras, br1, content } if self.nonce.is_none_or(|n| n == p.nonce) => {
+                Msg::Hello { sim_version, state_version, engine, buttons, t, extras, imported: br1, content } if self.nonce.is_none_or(|n| n == p.nonce) => {
                     if (sim_version, state_version, engine.as_str()) != (SIM_VERSION, STATE_VERSION, crate::rules::base::build::VERSION) {
                         let why = format!(
                             "version mismatch: the host runs engine {} (simulation v{SIM_VERSION}, state v{STATE_VERSION}), the joiner {engine} \
@@ -342,7 +342,7 @@ impl Host {
 pub struct Join {
     nonce: u32,
     buttons: [u16; 8],
-    /// its Hello `extras` (`proto::EXTRA_Q3DM17`)
+    /// its Hello `extras` (`proto::EXTRA_1`)
     extras: u8,
     /// its Hello `br1` (the imported game's content id, 0 = none)
     br1: u32,
@@ -434,7 +434,7 @@ impl Join {
                 buttons: self.buttons,
                 t,
                 extras: self.extras,
-                br1: self.br1,
+                imported: self.br1,
                 content: self.content,
             })
         };
@@ -551,7 +551,7 @@ mod tests {
     /// them too, each stage on its own (Q3DM17, Q3DM6).
     #[test]
     fn extra_stage_needs_both() {
-        let (q17, q6) = (proto::EXTRA_Q3DM17, proto::EXTRA_Q3DM6);
+        let (q17, q6) = (proto::EXTRA_1, proto::EXTRA_2);
         for host in 0..4u8 {
             for joiner in 0..4u8 {
                 let mut o = offer();
@@ -725,7 +725,8 @@ mod tests {
         let (mut a, mut b) = mem_pair();
         let mut h = Handshake::host(offer());
         b.send(b"garbage");
-        let hello = Msg::Hello { sim_version: SIM_VERSION + 1, state_version: STATE_VERSION, engine: crate::rules::base::build::VERSION.into(), buttons: [0; 8], t: 0, extras: 0, br1: 0, content: 0 };
+        let hello =
+            Msg::Hello { sim_version: SIM_VERSION + 1, state_version: STATE_VERSION, engine: crate::rules::base::build::VERSION.into(), buttons: [0; 8], t: 0, extras: 0, imported: 0, content: 0 };
         b.send(&proto::encode(&Packet { nonce: 5, msg: hello }));
         assert!(h.poll(&mut a, 0.0).unwrap().is_none());
         let mut j = Handshake::join(5, crate::rules::assets::game_tables::default_buttons(), 0, 0, 0, 0.0);
@@ -755,7 +756,8 @@ mod tests {
         let welcomed =
             |b: &mut kumite_net::lockstep::link::Mem, nonce: u32| std::iter::from_fn(|| b.recv()).any(|x| proto::decode(&x).is_ok_and(|p| p.nonce == nonce && matches!(p.msg, Msg::Welcome { .. })));
         let hello = |nonce: u32| {
-            let msg = Msg::Hello { sim_version: SIM_VERSION, state_version: STATE_VERSION, engine: crate::rules::base::build::VERSION.into(), buttons: [0; 8], t: 0, extras: 0, br1: 0, content: 0 };
+            let msg =
+                Msg::Hello { sim_version: SIM_VERSION, state_version: STATE_VERSION, engine: crate::rules::base::build::VERSION.into(), buttons: [0; 8], t: 0, extras: 0, imported: 0, content: 0 };
             proto::encode(&Packet { nonce, msg })
         };
         b.send(&hello(5));

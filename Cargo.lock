@@ -541,7 +541,6 @@ dependencies = [
  "env_logger",
  "glam",
  "image",
- "kumite_assets",
  "kumite_audio",
  "kumite_fs",
  "kumite_net",
@@ -550,6 +549,7 @@ dependencies = [
  "kumite_settings",
  "libm",
  "log",
+ "ok_pak_assets",
  "ok_pak_common",
  "pollster",
  "postcard",
@@ -2176,19 +2176,13 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 name = "kumite_assets"
 version = "0.11.0"
 dependencies = [
- "anyhow",
  "bytemuck",
  "glam",
  "gltf",
  "image",
  "js-sys",
- "kumite_catalog",
- "kumite_fs",
- "libm",
- "log",
  "serde",
  "serde_json",
- "symphonia 0.6.1",
  "web-sys",
 ]
 
@@ -2208,16 +2202,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "kumite_catalog"
-version = "0.11.0"
-
-[[package]]
 name = "kumite_fs"
 version = "0.11.0"
 dependencies = [
- "js-sys",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -2232,9 +2220,9 @@ dependencies = [
  "ggrs",
  "kumite_assets",
  "kumite_sdk",
- "kumite_sim",
  "log",
  "matchbox_socket",
+ "ok_pak_common",
  "pollster",
  "serde",
  "serde_json",
@@ -2284,21 +2272,8 @@ name = "kumite_settings"
 version = "0.11.0"
 dependencies = [
  "anyhow",
- "kumite_sim",
  "log",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "kumite_sim"
-version = "0.11.0"
-dependencies = [
- "anyhow",
- "glam",
- "kumite_fs",
- "libm",
- "log",
+ "ok_pak_common",
  "serde",
  "serde_json",
 ]
@@ -2901,7 +2876,7 @@ name = "ok_bloody_roar_pak_builder"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "kumite_pak",
+ "bloody_roar_pak",
  "ok_br1_converter",
  "ok_br2_converter",
  "ok_br3_converter",
@@ -2953,6 +2928,24 @@ dependencies = [
  "sevenz-rust2",
  "tar",
  "zip",
+]
+
+[[package]]
+name = "ok_pak_assets"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam",
+ "gltf",
+ "image",
+ "kumite_assets",
+ "kumite_fs",
+ "libm",
+ "log",
+ "serde",
+ "serde_json",
+ "symphonia 0.6.1",
 ]
 
 [[package]]

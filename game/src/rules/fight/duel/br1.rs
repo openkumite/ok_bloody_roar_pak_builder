@@ -248,7 +248,7 @@ pub(crate) fn puppet_from(f: &mut Br1Fighter, res: &Br1Res, g: &Fighter) {
 
 /// Imported core `f` (data `res`) let go out of a throw: F.64 0x860000 and F.50 0x100000 cleared and state
 /// `state` requested and started (its script is the caller's to run once, as the round-start reset does).
-pub(crate) fn release(f: &mut Br1Fighter, res: &Br1Res, state: i16) {
+pub fn release(f: &mut Br1Fighter, res: &Br1Res, state: i16) {
     f.f.f64 &= !0x86_0000;
     f.f.f50 &= !0x10_0000;
     (f.s.state_req, f.s.state_cur) = (state, state);

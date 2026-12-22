@@ -871,7 +871,7 @@ impl Machine {
 
     /// 0x13d6c0: the beast gauge (+0x264) raised by a1 (three times when the health is above 80%), with the gauge
     /// sound and flash effect when it reaches 0x1e00 and when it fills (0x3bff, the limit).
-    pub(crate) fn f_13d6c0(&mut self, a0: u32, a1: u32) {
+    pub fn f_13d6c0(&mut self, a0: u32, a1: u32) {
         let s0 = a0;
         if self.ram.ri32(s0 + 0x264) < 0 {
             return;
@@ -903,7 +903,7 @@ impl Machine {
 
     /// 0x13d820: the beast gauge (+0x264) lowered by a1 (a negative amount), -1 at the bottom; nothing while
     /// negative.
-    pub(crate) fn f_13d820(&mut self, a0: u32, a1: u32) {
+    pub fn f_13d820(&mut self, a0: u32, a1: u32) {
         let v = self.ram.ri32(a0 + 0x264);
         if v < 0 {
             return;

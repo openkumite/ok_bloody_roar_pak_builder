@@ -234,18 +234,21 @@ pub fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-// Paths in the layer manifest are relative to their service. Keep the tests reading the actual source files.
+// Paths in the layer manifest are relative to their service (a module may be in two: the first that has the file). Keep the tests reading the actual source files.
 const MODULES: &[(&str, &str)] = &[
     ("fight", "src/rules/fight"),
     ("frontend", "src/rules/frontend"),
     ("session", "src/rules/session"),
+    ("base", "../../ok_pak_common/assets/src/console/base"),
     ("base", "../../openkumite/crates/kumite_assets/src/console/base"),
     ("platform", "../../openkumite/crates/kumite_assets/src/console/platform"),
+    ("formats", "../../ok_pak_common/assets/src/console/formats"),
     ("formats", "../../openkumite/crates/kumite_assets/src/console/formats"),
-    ("assets", "../../openkumite/crates/kumite_assets/src/console/assets"),
+    ("assets", "../../ok_pak_common/assets/src/console/assets"),
+    ("output", "../../ok_pak_common/assets/src/console/output"),
     ("output", "../../openkumite/crates/kumite_assets/src/console/output"),
     ("render", "../../openkumite/crates/kumite_render/src/console"),
-    ("audio", "../../openkumite/crates/kumite_audio/src/console"),
+    ("audio", "src/audio"),
     ("net", "../../openkumite/crates/kumite_net/src/lockstep"),
     ("net/adapter", "src/net"),
     ("present", "src/present"),
@@ -258,9 +261,9 @@ pub fn source(root: &Path, rel: &str) -> std::path::PathBuf {
         return root.join("src/net").join(file);
     }
     if let Some((module, rest)) = rel.split_once('/')
-        && let Some((_, dir)) = MODULES.iter().find(|(m, _)| *m == module)
+        && let Some(file) = MODULES.iter().filter(|(m, _)| *m == module).map(|(_, dir)| root.join(dir).join(rest)).find(|f| f.exists())
     {
-        return root.join(dir).join(rest);
+        return file;
     }
     root.join("src/rules").join(rel)
 }
@@ -273,6 +276,7 @@ pub fn sources(root: &Path) -> Vec<String> {
         all.extend(files.into_iter().map(|file| format!("{module}/{file}")));
     }
     all.sort();
+    all.dedup();
     all
 }
 pub fn audit_files(root: &Path) -> Vec<(String, std::path::PathBuf)> {
@@ -298,7 +302,7 @@ pub fn audit_files(root: &Path) -> Vec<(String, std::path::PathBuf)> {
         ("tests/br3_arcade.rs", "tests/br3_arcade.rs"),
         ("src/lib.rs", "src/rules/mod.rs"),
         ("Cargo.toml", "Cargo.toml"),
-        ("build.rs", "../../openkumite/crates/kumite_assets/build.rs"),
+        ("build.rs", "../../ok_pak_common/assets/build.rs"),
     ] {
         paths.push((name.into(), root.join(path)));
     }
