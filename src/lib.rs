@@ -38,15 +38,16 @@ const QUAKE: Input = Input {
     optional: &[],
 };
 const GAMES: [Game; 3] = [
-    Game { id: "br1", name: "Bloody Roar", version: "1.0", stage: Some("ALPHA"), inputs: &[DISC_1, DISC_2, QUAKE] },
+    Game { id: "br1", name: "Bloody Roar", version: "1.0", data: 0, stage: Some("ALPHA"), inputs: &[DISC_1, DISC_2, QUAKE] },
     Game {
         id: "br2",
         name: "Bloody Roar 2",
         version: "1.0",
+        data: 0,
         stage: Some("ALPHA"),
         inputs: &[DISC_2, Input { required: false, about: "PlayStation, USA (SCUS-94199). Its fighters and stages join. Optional.", ..DISC_1 }, QUAKE],
     },
-    Game { id: "br3", name: "Bloody Roar 3", version: "1.0", stage: Some("ALPHA"), inputs: &[DISC_3] },
+    Game { id: "br3", name: "Bloody Roar 3", version: "1.0", data: 0, stage: Some("ALPHA"), inputs: &[DISC_3] },
 ];
 
 /// A converter's files, in a folder of the pak ("" or ending with "/").
@@ -146,6 +147,9 @@ pub struct BloodyRoar;
 impl PakBuilder for BloodyRoar {
     fn games(&self) -> &'static [Game] {
         &GAMES
+    }
+    fn logic(&self) -> &'static [u8] {
+        LOGIC
     }
     fn build(&self, game: &str, from: &Sources, job: &Job, out: &mut dyn Out) -> Result<()> {
         let made = ok_pak_common::builder::game(&GAMES, game)?;
