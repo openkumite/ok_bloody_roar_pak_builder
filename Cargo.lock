@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "bloody_roar_pak"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytemuck",
  "ciborium",
@@ -2873,7 +2873,7 @@ dependencies = [
 
 [[package]]
 name = "ok_bloody_roar_pak_builder"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "bloody_roar_pak",

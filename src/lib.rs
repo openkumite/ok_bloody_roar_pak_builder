@@ -37,17 +37,19 @@ const QUAKE: Input = Input {
     bytes: 10_000_000,
     optional: &[],
 };
+/// The games' version is the builder's: OpenKumite offers a pak its new logic only when they differ.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const GAMES: [Game; 3] = [
-    Game { id: "br1", name: "Bloody Roar", version: "1.0", data: 0, stage: Some("ALPHA"), inputs: &[DISC_1, DISC_2, QUAKE] },
+    Game { id: "br1", name: "Bloody Roar", version: VERSION, data: 0, stage: Some("ALPHA"), inputs: &[DISC_1, DISC_2, QUAKE] },
     Game {
         id: "br2",
         name: "Bloody Roar 2",
-        version: "1.0",
+        version: VERSION,
         data: 0,
         stage: Some("ALPHA"),
         inputs: &[DISC_2, Input { required: false, about: "PlayStation, USA (SCUS-94199). Its fighters and stages join. Optional.", ..DISC_1 }, QUAKE],
     },
-    Game { id: "br3", name: "Bloody Roar 3", version: "1.0", data: 0, stage: Some("ALPHA"), inputs: &[DISC_3] },
+    Game { id: "br3", name: "Bloody Roar 3", version: VERSION, data: 0, stage: Some("ALPHA"), inputs: &[DISC_3] },
 ];
 
 /// A converter's files, in a folder of the pak ("" or ending with "/").
