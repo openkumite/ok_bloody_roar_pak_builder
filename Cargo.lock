@@ -2174,7 +2174,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kumite_assets"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2188,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_audio"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "cpal",
@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_fs"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -2211,7 +2211,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_net"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "async-compat",
@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_pak"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2242,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_render"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_sdk"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_settings"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "log",
@@ -2280,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "kumite_view"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bytemuck",
  "glam",
