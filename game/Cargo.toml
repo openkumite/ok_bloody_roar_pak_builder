@@ -22,13 +22,13 @@ bytemuck = { version = "1", features = ["derive"] }
 ciborium = { version = "0.2.2", default-features = false, features = ["std"] }
 glam = { version = "=0.34.3", features = ["bytemuck", "libm", "scalar-math", "serde"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
-ok_pak_assets = { path = "../../ok_pak_common/assets" }
-kumite_audio = { path = "../../openkumite/crates/kumite_audio" }
-kumite_fs = { path = "../../openkumite/crates/kumite_fs" }
-kumite_net = { path = "../../openkumite/crates/kumite_net", features = ["runtime"] }
-kumite_render = { path = "../../openkumite/crates/kumite_render", optional = true }
-kumite_sdk = { path = "../../openkumite/crates/kumite_sdk", features = ["console"] }
-kumite_settings = { path = "../../openkumite/crates/kumite_settings" }
+ok_pak_assets = { git = "https://github.com/openkumite/ok_pak_common", branch = "main" }
+kumite_audio = { git = "https://github.com/openkumite/openkumite", branch = "main" }
+kumite_fs = { git = "https://github.com/openkumite/openkumite", branch = "main" }
+kumite_net = { git = "https://github.com/openkumite/openkumite", branch = "main", features = ["runtime"] }
+kumite_render = { git = "https://github.com/openkumite/openkumite", branch = "main", optional = true }
+kumite_sdk = { git = "https://github.com/openkumite/openkumite", branch = "main", features = ["console"] }
+kumite_settings = { git = "https://github.com/openkumite/openkumite", branch = "main" }
 libm = "=0.2.16"
 log = "0.4"
 ok_pak_common.workspace = true
@@ -39,7 +39,7 @@ serde_json = "1"
 
 [dev-dependencies]
 env_logger = "0.11"
-ok_pak_assets = { path = "../../ok_pak_common/assets", features = ["test-data"] }
+ok_pak_assets = { git = "https://github.com/openkumite/ok_pak_common", branch = "main", features = ["test-data"] }
 
 [[example]]
 name = "cliptest"

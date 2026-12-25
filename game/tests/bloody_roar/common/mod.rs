@@ -234,34 +234,47 @@ pub fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-// Paths in the layer manifest are relative to their service (a module may be in two: the first that has the file). Keep the tests reading the actual source files.
+// (NAME:PATH: in the crate NAME, where cargo has it.) Paths in the layer manifest are relative to their service (a module may be in two: the first that has the file). Keep the tests reading the actual source files.
 const MODULES: &[(&str, &str)] = &[
     ("fight", "src/rules/fight"),
     ("frontend", "src/rules/frontend"),
     ("session", "src/rules/session"),
-    ("base", "../../ok_pak_common/assets/src/console/base"),
-    ("base", "../../openkumite/crates/kumite_assets/src/console/base"),
-    ("platform", "../../openkumite/crates/kumite_assets/src/console/platform"),
-    ("formats", "../../ok_pak_common/assets/src/console/formats"),
-    ("formats", "../../openkumite/crates/kumite_assets/src/console/formats"),
-    ("assets", "../../ok_pak_common/assets/src/console/assets"),
-    ("output", "../../ok_pak_common/assets/src/console/output"),
-    ("output", "../../openkumite/crates/kumite_assets/src/console/output"),
-    ("render", "../../openkumite/crates/kumite_render/src/console"),
+    ("base", "ok_pak_assets:src/console/base"),
+    ("base", "kumite_assets:src/console/base"),
+    ("platform", "kumite_assets:src/console/platform"),
+    ("formats", "ok_pak_assets:src/console/formats"),
+    ("formats", "kumite_assets:src/console/formats"),
+    ("assets", "ok_pak_assets:src/console/assets"),
+    ("output", "ok_pak_assets:src/console/output"),
+    ("output", "kumite_assets:src/console/output"),
+    ("render", "kumite_render:src/console"),
     ("audio", "src/audio"),
-    ("net", "../../openkumite/crates/kumite_net/src/lockstep"),
+    ("net", "kumite_net:src/lockstep"),
     ("net/adapter", "src/net"),
     ("present", "src/present"),
     ("app", "src/app"),
     ("bin", "examples"),
 ];
 
+/// A path of [`MODULES`]: under `root`, or in the crate it names.
+fn place(root: &Path, dir: &str) -> std::path::PathBuf {
+    static CRATES: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let Some((name, rest)) = dir.split_once(':') else { return root.join(dir) };
+    let crates = CRATES.get_or_init(|| {
+        let out = std::process::Command::new(env!("CARGO")).args(["metadata", "--format-version", "1", "--locked", "--all-features"]).current_dir(root).output().expect("cargo metadata");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice(&out.stdout).expect("cargo metadata's JSON")
+    });
+    let found = crates["packages"].as_array().into_iter().flatten().find(|p| p["name"] == name).expect(name);
+    Path::new(found["manifest_path"].as_str().expect("manifest_path")).with_file_name(rest)
+}
+
 pub fn source(root: &Path, rel: &str) -> std::path::PathBuf {
     if let Some(file) = rel.strip_prefix("net/adapter/") {
         return root.join("src/net").join(file);
     }
     if let Some((module, rest)) = rel.split_once('/')
-        && let Some(file) = MODULES.iter().filter(|(m, _)| *m == module).map(|(_, dir)| root.join(dir).join(rest)).find(|f| f.exists())
+        && let Some(file) = MODULES.iter().filter(|(m, _)| *m == module).map(|(_, dir)| place(root, dir).join(rest)).find(|f| f.exists())
     {
         return file;
     }
@@ -270,7 +283,7 @@ pub fn source(root: &Path, rel: &str) -> std::path::PathBuf {
 pub fn sources(root: &Path) -> Vec<String> {
     let mut all = Vec::new();
     for &(module, dir) in MODULES {
-        let dir = root.join(dir);
+        let dir = place(root, dir);
         let mut files = Vec::new();
         collect(&dir, &dir, &mut files);
         all.extend(files.into_iter().map(|file| format!("{module}/{file}")));
@@ -293,7 +306,7 @@ pub fn audit_files(root: &Path) -> Vec<(String, std::path::PathBuf)> {
     }
     let mut paths = Vec::new();
     for &(module, dir) in MODULES {
-        add(&mut paths, &root.join(dir), &format!("src/{module}"));
+        add(&mut paths, &place(root, dir), &format!("src/{module}"));
     }
     add(&mut paths, &root.join("tests/bloody_roar"), "tests");
     add(&mut paths, &root.join("../docs/reference"), "docs");
@@ -302,9 +315,9 @@ pub fn audit_files(root: &Path) -> Vec<(String, std::path::PathBuf)> {
         ("tests/br3_arcade.rs", "tests/br3_arcade.rs"),
         ("src/lib.rs", "src/rules/mod.rs"),
         ("Cargo.toml", "Cargo.toml"),
-        ("build.rs", "../../ok_pak_common/assets/build.rs"),
+        ("build.rs", "ok_pak_assets:build.rs"),
     ] {
-        paths.push((name.into(), root.join(path)));
+        paths.push((name.into(), place(root, path)));
     }
     paths.sort();
     paths
