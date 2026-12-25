@@ -2175,6 +2175,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 [[package]]
 name = "kumite_assets"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2189,6 +2190,7 @@ dependencies = [
 [[package]]
 name = "kumite_audio"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "anyhow",
  "cpal",
@@ -2204,6 +2206,7 @@ dependencies = [
 [[package]]
 name = "kumite_fs"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -2212,6 +2215,7 @@ dependencies = [
 [[package]]
 name = "kumite_net"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "anyhow",
  "async-compat",
@@ -2233,6 +2237,7 @@ dependencies = [
 [[package]]
 name = "kumite_pak"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "anyhow",
  "serde",
@@ -2243,6 +2248,7 @@ dependencies = [
 [[package]]
 name = "kumite_render"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2258,6 +2264,7 @@ dependencies = [
 [[package]]
 name = "kumite_sdk"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2270,6 +2277,7 @@ dependencies = [
 [[package]]
 name = "kumite_settings"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "anyhow",
  "log",
@@ -2281,6 +2289,7 @@ dependencies = [
 [[package]]
 name = "kumite_view"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2889,6 +2898,7 @@ dependencies = [
 [[package]]
 name = "ok_br1_converter"
 version = "0.1.0"
+source = "git+https://github.com/openkumite/ok_br1_converter?branch=main#f5b05bd6f40e6441d9bf564c42b73e67ffb71d26"
 dependencies = [
  "flate2",
  "png",
@@ -2898,6 +2908,7 @@ dependencies = [
 [[package]]
 name = "ok_br2_converter"
 version = "0.1.1"
+source = "git+https://github.com/openkumite/ok_br2_converter?branch=main#152f8c16fb101a73607f3636be1be853533e3d3c"
 dependencies = [
  "chd",
  "libm",
@@ -2906,6 +2917,7 @@ dependencies = [
 [[package]]
 name = "ok_br3_converter"
 version = "0.1.1"
+source = "git+https://github.com/openkumite/ok_br3_converter?branch=main#0199e31a7069ae46fa38b16a8bdb9d7f6568f602"
 dependencies = [
  "anyhow",
  "png",
@@ -2933,6 +2945,7 @@ dependencies = [
 [[package]]
 name = "ok_pak_assets"
 version = "0.1.0"
+source = "git+https://github.com/openkumite/ok_pak_common?branch=main#d353251d5b4e4159ea3942187f6139f91fb60688"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2951,6 +2964,7 @@ dependencies = [
 [[package]]
 name = "ok_pak_common"
 version = "0.1.0"
+source = "git+https://github.com/openkumite/ok_pak_common?branch=main#d353251d5b4e4159ea3942187f6139f91fb60688"
 dependencies = [
  "anyhow",
  "glam",

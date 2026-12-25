@@ -1,7 +1,7 @@
 # Netplay
 
 This reference uses the original command names. For the integrated host, see [engine services](https://github.com/openkumite/openkumite/blob/main/docs/engine.md).
-The packet and timing code lives in [kumite_net](../../../openkumite/crates/kumite_net/src/lockstep).
+The packet and timing code lives in [kumite_net](https://github.com/openkumite/openkumite/tree/main/crates/kumite_net/src/lockstep).
 The [session adapter](../../game/src/net) negotiates the game settings.
 
 Two players, delay-based lockstep (`src/net/`); the session (memory card, unlocks, options, menus) is the host's, and
