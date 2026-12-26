@@ -1364,9 +1364,9 @@ impl Machine {
         let sp = self.ram.r32(regs + T_SP);
         let (at, sc) = (self.ram.r32(sp), self.ram.r32(sp + 4));
         let (text, pops) = if popped { (self.ram.r32(sp + 8), 0xc) } else { (p, 8) };
-        let pos = [self.ram.rf32(at).trunc(), self.ram.rf32(at + 4).trunc(), self.ram.rf32(TEXT_DEPTH)];
-        let scale = [self.ram.rf32(sc), self.ram.rf32(sc + 4)];
         let (font, colour) = (self.ram.r32(a), self.ram.r32(b));
+        let pos = [self.ram.rf32(at).trunc(), self.multi_text_y(font, self.ram.rf32(at + 4).trunc()), self.ram.rf32(TEXT_DEPTH)];
+        let scale = [self.ram.rf32(sc), self.ram.rf32(sc + 4)];
         self.draw_text(font, pos, scale, colour, text);
         self.ram.w32(regs + T_SP, sp.wrapping_add(pops));
         if popped {
@@ -2163,9 +2163,9 @@ impl Machine {
         let at = NUMBER_SCRATCH;
         self.ram.fill(at, 0, 32);
         self.ram.write(at, &text.as_bytes()[..text.len().min(31)]);
-        let p = [self.ram.rf32(pos).trunc(), self.ram.rf32(pos + 4).trunc(), self.ram.rf32(TEXT_DEPTH)];
-        let sc = [self.ram.rf32(scale), self.ram.rf32(scale + 4)];
         let (font, colour) = (self.ram.r32(a), self.ram.r32(b));
+        let p = [self.ram.rf32(pos).trunc(), self.multi_text_y(font, self.ram.rf32(pos + 4).trunc()), self.ram.rf32(TEXT_DEPTH)];
+        let sc = [self.ram.rf32(scale), self.ram.rf32(scale + 4)];
         self.draw_text(font, p, sc, colour, at);
         next
     }

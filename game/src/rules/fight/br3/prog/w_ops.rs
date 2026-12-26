@@ -2238,12 +2238,18 @@ impl Machine {
     /// 0x16f2c4: the matrix product a0 = a2 x a1: each of a2's four rows through the matrix a1 (VMULAx, VMADDAy,
     /// VMADDAz, VMADDw), a1 read first.
     pub(crate) fn f_16f2c4(&mut self, a0: u32, a1: u32, a2: u32) {
-        let m: [[f32; 4]; 4] = std::array::from_fn(|r| self.ram.rv4(a1 + 0x10 * r as u32));
-        for r in 0..4u32 {
-            let v = self.ram.rv4(a2 + 0x10 * r);
-            let o: [f32; 4] = std::array::from_fn(|c| ((v[0] * m[0][c] + v[1] * m[1][c]) + v[2] * m[2][c]) + v[3] * m[3][c]);
-            self.ram.wv4(a0 + 0x10 * r, o);
+        let m = self.ram.rm4(a1);
+        // (a row read after the one before it is written: only matrices that overlap in part would tell)
+        if a0 != a2 && a0.abs_diff(a2) < 0x40 {
+            for r in 0..4u32 {
+                let v = self.ram.rv4(a2 + 0x10 * r);
+                let o: [f32; 4] = std::array::from_fn(|c| ((v[0] * m[0][c] + v[1] * m[1][c]) + v[2] * m[2][c]) + v[3] * m[3][c]);
+                self.ram.wv4(a0 + 0x10 * r, o);
+            }
+            return;
         }
+        let o = crate::rules::fight::br3::scene3d::mat_mul(&self.ram.rm4(a2), &m);
+        self.ram.wm4(a0, &o);
     }
 
     /// 0x1701ac: the model object a0's root matrix (+0x1c): part 0 (+0x14)'s local matrix rebuilt first unless a1

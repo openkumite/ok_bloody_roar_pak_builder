@@ -43,15 +43,11 @@ pub type M4 = [[f32; 4]; 4];
 pub const IDENTITY: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
 fn m4(ram: &Ram, a: u32) -> M4 {
-    std::array::from_fn(|r| std::array::from_fn(|c| ram.rf32(a + 16 * r as u32 + 4 * c as u32)))
+    ram.rm4(a)
 }
 
 fn put_m4(ram: &mut Ram, a: u32, m: &M4) {
-    for (r, row) in m.iter().enumerate() {
-        for (c, v) in row.iter().enumerate() {
-            ram.wf32(a + 16 * r as u32 + 4 * c as u32, *v);
-        }
-    }
+    ram.wm4(a, m);
 }
 
 fn v4(ram: &Ram, a: u32) -> [f32; 4] {
@@ -66,7 +62,7 @@ fn put_v4(ram: &mut Ram, a: u32, v: [f32; 4]) {
 
 /// a × b (row vectors: the rows of a combine b's rows).
 pub fn mat_mul(a: &M4, b: &M4) -> M4 {
-    std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| a[r][k] * b[k][c]).sum()))
+    a.map(|r| std::array::from_fn(|c| r[0] * b[0][c] + r[1] * b[1][c] + r[2] * b[2][c] + r[3] * b[3][c]))
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
