@@ -163,7 +163,9 @@ pub fn realloc(ram: &mut Ram, p: u32, n: u32) -> u32 {
     q
 }
 
-/// `n` bytes on a 64-byte boundary (texture data: the GS's transfers start on one).
+/// `n` bytes on a 64-byte boundary (texture data: the GS's transfers start on one). The game grows the block before it
+/// up to the boundary, given back and taken again: with a free block before that one it would come back elsewhere, its
+/// owner (a task in the ring) left with the old address. Then the space up to the boundary is made a free block instead.
 pub fn alloc64(ram: &mut Ram, n: u32) -> u32 {
     let need = n.wrapping_add(0xf) & !0xf;
     let p = alloc(ram, need);
@@ -171,6 +173,21 @@ pub fn alloc64(ram: &mut Ram, n: u32) -> u32 {
         return p;
     }
     let prev = ram.r32(p - 0xc);
+    let moves = prev == POOL + 4 || (ram.r32(prev + 0xc) != 0 && ram.r32(ram.r32(prev + 4) + 0xc) == 0);
+    if moves {
+        free(ram, p);
+        let p = alloc(ram, need + 0x30);
+        let gap = p.wrapping_neg() & 0x3f;
+        if p == 0 || gap == 0 {
+            return p;
+        }
+        let (b, nb) = (p - 0x10, p - 0x10 + gap);
+        let (next, size) = (ram.r32(b), ram.r32(b + 8));
+        for (at, v) in [(nb, next), (nb + 4, b), (nb + 8, size - gap), (nb + 0xc, 1), (next + 4, nb), (b, nb), (b + 8, gap), (b + 0xc, 0)] {
+            ram.w32(at, v);
+        }
+        return p + gap;
+    }
     free(ram, p);
     let grow = ram.r32(prev + 8).wrapping_sub((p & 0x3f).wrapping_sub(0x30));
     realloc(ram, prev + 0x10, grow);
@@ -223,5 +240,32 @@ mod tests {
         assert_eq!(alloc(&mut ram, 0x10), 0x10_0010);
         free(&mut ram, b);
         assert_eq!(alloc(&mut ram, 0x2000), 0, "bigger than the pool");
+    }
+
+    #[test]
+    fn aligning_leaves_the_other_blocks_in_place() {
+        // the block before the aligned one behind a free one, and first in the pool
+        for hole in [true, false] {
+            let mut ram = Ram::default();
+            init(&mut ram, 0x10_0000, 0x1000);
+            if hole {
+                let a = alloc(&mut ram, 0x20);
+                let b = alloc(&mut ram, 0x10);
+                ram.w32(b, 7);
+                free(&mut ram, a);
+                // (the cursor past the hole)
+                ram.w32(POOL, ram.r32(b - 0x10));
+                let p = alloc64(&mut ram, 0x100);
+                assert!(p != 0 && p & 0x3f == 0);
+                assert_eq!((ram.r32(b), ram.r32(b - 4)), (7, 1), "still there, in use");
+                free(&mut ram, p);
+                free(&mut ram, b);
+            } else {
+                let p = alloc64(&mut ram, 0x100);
+                assert!(p != 0 && p & 0x3f == 0);
+                free(&mut ram, p);
+            }
+            assert_eq!(largest_free(&ram), 0x1000 - 0x20, "one free block again");
+        }
     }
 }

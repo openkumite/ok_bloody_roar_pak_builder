@@ -16,8 +16,8 @@ use crate::fight::br3::draw::TexRef;
 use crate::fight::br3::Machine;
 use crate::formats::br3_ti;
 use crate::formats::gltf_model::{Image, Vertex};
-use crate::formats::palette_model::{Blend, Draw, PaletteModel};
-use crate::render::ps2::{Ps2Instance, Ps2Light, Ps2Model, Ps2Texture, Quad2, QuadBlend, Rect, MAX_JOINTS};
+use crate::formats::palette_model::{Blend, Draw, PaletteModel, MAX_PALETTE};
+use crate::render::ps2::{Ps2Instance, Ps2Light, Ps2Model, Ps2Texture, Quad2, QuadBlend, Rect};
 use crate::render::ConsolePass;
 use glam::Mat4;
 use std::collections::HashMap;
@@ -31,13 +31,15 @@ pub struct FrontView {
     /// the machine's `textures_generation` the cache holds
     generation: u32,
     /// the models' parts on the GPU by (model, part), made once (None: nothing to draw)
-    /// (model, part, blend: the low byte 0 alpha tested, 1 added, 2 blended, 3 taken away; 0x100 with FIX << 16 when the
-    /// alpha is the form's FIX)
+    /// (model, part, blend: the low byte 0 opaque or, where its texels say so, see-through, 1 added, 2 blended, 3 taken
+    /// away; 0x100 with FIX << 16 when the alpha is the form's FIX)
     /// with the game's matrices the part's palette takes, in its joints' order (a part's own palette: a model can have
-    /// more matrices than the GPU's palette holds, `MAX_JOINTS`)
+    /// more matrices than the GPU's palette holds, `MAX_PALETTE`)
     parts: HashMap<(u32, u32, u32), Option<(Ps2Model, Vec<u32>)>>,
     /// the frame's instances (one per part drawn), kept from frame to frame
     instances: Vec<Ps2Instance>,
+    /// the engine takes the quads' depths and the see-through draws (an older one does neither; None: not asked yet)
+    depths: Option<bool>,
     /// the movie showing (`fight::br3::movie`): its file, its decoder, the picture shown and its texture
     movie: Option<MovieView>,
 }
@@ -70,9 +72,9 @@ impl FrontView {
     }
 
     /// A model's part as a mesh: its triangles (from the RAM) with their textures decoded, a joint per vertex (the
-    /// game's matrix it uses), the PS2's modulation (0x80 = 1.0) in the vertex colour; draws by texture, alpha
-    /// tested (the GS's test the models use), unlit.
-    fn part_mesh(m: &Machine, model: u32, set: u32, part: u32, blend: u32) -> Option<(PaletteModel, Vec<u32>)> {
+    /// game's matrix it uses), the PS2's modulation (0x80 = 1.0) in the vertex colour; draws by texture, unlit, alpha
+    /// tested, the partly see-through ones blended (`over`: the engine can).
+    fn part_mesh(m: &Machine, model: u32, set: u32, part: u32, blend: u32, over: bool) -> Option<(PaletteModel, Vec<u32>)> {
         let tris: Vec<_> = m.model_triangles(model).into_iter().filter(|t| t.part == part).collect();
         if tris.is_empty() {
             return None;
@@ -81,6 +83,9 @@ impl FrontView {
         let mut images: Vec<Image> = Vec::new();
         let mut image_of: HashMap<u32, Option<usize>> = HashMap::new();
         let mut by_image: HashMap<Option<usize>, Vec<u32>> = HashMap::new();
+        // the triangles partly see-through, by runs of one image: drawn after the others, in the game's order
+        let mut veils: Vec<(Option<usize>, Vec<u32>)> = Vec::new();
+        let mut partly: HashMap<usize, bool> = HashMap::new();
         let mut vertices = Vec::with_capacity(tris.len() * 3);
         // the part's own palette: each game matrix it uses, numbered in the order met
         let mut palette: Vec<u32> = Vec::new();
@@ -119,7 +124,18 @@ impl FrontView {
                     weights: [1.0, 0.0, 0.0, 0.0],
                 });
             }
-            by_image.entry(img).or_default().extend([first, first + 1, first + 2]);
+            let ix = [first, first + 1, first + 2];
+            let veil = over
+                && blend & 0xff == 0
+                && (t.rgba.iter().any(|c| c[3] < 0x80)
+                    || img.is_some_and(|i| *partly.entry(i).or_insert_with(|| images.get(i).is_some_and(|im| im.rgba.iter().skip(3).step_by(4).any(|&a| (3..252).contains(&a))))));
+            if !veil {
+                by_image.entry(img).or_default().extend(ix);
+            } else if let Some((_, run)) = veils.last_mut().filter(|(i, _)| *i == img) {
+                run.extend(ix);
+            } else {
+                veils.push((img, ix.to_vec()));
+            }
         }
         let mut indices = Vec::new();
         let mut draws = Vec::new();
@@ -127,7 +143,10 @@ impl FrontView {
         keys.sort();
         for key in keys {
             let ix = &by_image[&key];
+            // (nothing to cut out: the depth test can come before the texture)
+            let solid = key.and_then(|i| images.get(i)).is_none_or(|im| im.rgba.iter().skip(3).step_by(4).all(|&a| a >= 0xfc)) && ix.iter().all(|&i| vertices[i as usize].color[3] >= 1.0);
             let blend = match blend & 0xff {
+                0 if solid => Blend::Opaque,
                 0 => Blend::Mask,
                 1 => Blend::Add,
                 3 => Blend::Sub,
@@ -136,7 +155,11 @@ impl FrontView {
             draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: key, blend, nearest: false, unlit: true });
             indices.extend_from_slice(ix);
         }
-        if palette.len() > MAX_JOINTS {
+        for (image, ix) in &veils {
+            draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: *image, blend: Blend::Over, nearest: false, unlit: true });
+            indices.extend_from_slice(ix);
+        }
+        if palette.len() > MAX_PALETTE {
             log::warn!("br3: model {model:#x} part {part}: {} matrices, past the GPU's palette", palette.len());
         }
         Some((PaletteModel { vertices, indices, draws, images, nodes: Vec::new(), skins: Vec::new(), clips: HashMap::new(), clip_names: Vec::new(), palette: 0 }, palette))
@@ -210,6 +233,7 @@ impl FrontView {
         }
         let win = [r.size()[0].max(1) as f32, r.size()[1].max(1) as f32];
         let (o, k) = Self::fit(win);
+        let over = *self.depths.get_or_insert_with(|| r.ps2_depths(&[]));
         // the models: each drawn part an instance with the game's matrices as its joints
         let mut placed: Vec<((u32, u32, u32), usize)> = Vec::new();
         for d in &m.draws3d {
@@ -228,10 +252,10 @@ impl FrontView {
                 };
                 let blend = kind | fix.map_or(0, |f| 0x100 | (f as u32) << 16);
                 let key = (d.model, part, blend);
-                let mesh = self.parts.entry(key).or_insert_with(|| Self::part_mesh(m, d.model, d.set, part, key.2).map(|(b, pal)| (r.upload_ps2(&b), pal)));
+                let mesh = self.parts.entry(key).or_insert_with(|| Self::part_mesh(m, d.model, d.set, part, key.2, over).map(|(b, pal)| (r.upload_ps2(&b), pal)));
                 let Some((_, palette)) = mesh.as_ref() else { continue };
                 // the part's palette: the game's matrices it uses
-                let joints: Vec<Mat4> = palette.iter().take(MAX_JOINTS).map(|&g| d.matrices.get(g as usize).map(Mat4::from_cols_array_2d).unwrap_or(Mat4::IDENTITY)).collect();
+                let joints: Vec<Mat4> = palette.iter().take(MAX_PALETTE).map(|&g| d.matrices.get(g as usize).map(Mat4::from_cols_array_2d).unwrap_or(Mat4::IDENTITY)).collect();
                 if placed.len() == self.instances.len() {
                     self.instances.push(r.ps2_instance());
                 }
@@ -247,7 +271,11 @@ impl FrontView {
         }
         let mut used: Vec<TexRef> = Vec::new();
         let mut quads = Vec::with_capacity(m.draws.len());
-        // the GS's depth test (greater or equal wins): back to front, equal depths in the frame's order
+        // the GS's depth test (greater or equal wins): back to front among themselves, equal depths in the frame's order;
+        // against the models by the engine, with their depths in the models' clip space
+        let (zmin, zmax) = m.z_range();
+        let depth = |d: &crate::fight::br3::draw::Draw2d| if d.tested { ((zmax - d.z as f32) / (zmax - zmin).max(1.0)).clamp(0.0, 1.0) } else { 0.0 };
+        let mut depths = Vec::with_capacity(m.draws.len());
         let mut order: Vec<&crate::fight::br3::draw::Draw2d> = m.draws.iter().collect();
         order.sort_by_key(|d| d.z);
         for d in order {
@@ -262,12 +290,23 @@ impl FrontView {
             let size = d.tex.and_then(|t| self.textures.get(&t)?.as_ref().map(|e| e.1)).unwrap_or([1.0, 1.0]);
             let yoff = if d.halved { 0x790 as f32 } else { 0x720 as f32 };
             let xy = d.xy.map(|p| [o[0] + (p[0] - 0x6c0 as f32) * k[0], o[1] + (p[1] - yoff) * k[1]]);
+            // (the texel's alpha; the forms with another's stay as they were)
+            use crate::fight::br3::draw::{gs_blend, GsBlend};
+            let blend = match gs_blend(d.prim & 0x40 != 0, d.alpha) {
+                GsBlend::Add(None) => QuadBlend::Add,
+                GsBlend::Sub(None) if over => QuadBlend::Sub,
+                _ => QuadBlend::Alpha,
+            };
             let uv = d.uv.map(|p| [p[0] / size[0], p[1] / size[1]]);
             let col = match d.shade {
                 Some(s) => s.map(|c| c.map(|x| x as f32 / 128.0)),
                 None => [d.rgba.map(|c| c as f32 / 128.0); 4],
             };
-            quads.push(Quad2 { xy, uv, col, tex, blend: QuadBlend::Alpha });
+            quads.push(Quad2 { xy, uv, col, tex, blend });
+            depths.push(depth(d));
+        }
+        if over {
+            r.ps2_depths(&depths);
         }
         let textures: Vec<&Ps2Texture> = used.iter().filter_map(|t| self.textures.get(t)?.as_ref().map(|e| &e.0)).collect();
         let c = m.clear_colour();

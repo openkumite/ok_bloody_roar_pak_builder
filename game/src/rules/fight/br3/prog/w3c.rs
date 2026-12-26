@@ -1309,6 +1309,7 @@ impl Machine {
             tex_alpha: true,
             z: xyz.iter().map(|&v| (v >> 32) as u32).max().unwrap_or(0),
             prim: 0x154,
+            tested: self.gs_depth_tested(0x154),
             alpha: self.gs_alpha,
             halved: true,
         });

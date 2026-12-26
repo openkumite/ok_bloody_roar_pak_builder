@@ -30,6 +30,8 @@ const TITLE: u32 = 0x0020_6450;
 const PLAYER_N: u32 = 0x0020_6468;
 const MARKS: u32 = 0x0020_6478;
 const HELP: u32 = 0x0020_6488;
+/// The screen's offset (x, y halfwords).
+const SCREEN_OFFSET: u32 = 0x001f_41b8;
 /// A place for a formatted string above the pool.
 const SCRATCH: u32 = 0x01ed_fd00;
 
@@ -88,9 +90,14 @@ impl Machine {
                 self.ram.w32(t + 4, 0);
             }
             1 => {
+                let from = self.draws.len();
                 if self.ram.r32(t + 8) != 0 {
                     // the screen dimmed behind
-                    self.prim_scaled_uv(0, 0x6c0 + 0x140, 0x720 + 0xe0, 0xff_ffff, 0x280, 0x1c0, [0, 0, 0, 0x66], 0, [0, 0, 0x280, 0x1c0]);
+                    self.f_11176c(0, 5);
+                    self.f_111e68(0, 0, 0, 0);
+                    let (x, y) = (self.ram.ri16(SCREEN_OFFSET) as i32, self.ram.ri16(SCREEN_OFFSET + 2) as i32);
+                    self.f_114eb8(0x00ff_ffff_0000_0000, (y as i64 as u64) << 32 | x as u32 as u64, 0x1e0_0000_0280, 0x6600_0000);
+                    self.f_11c2d8();
                 }
                 self.config_text(TITLE, 0x40, 0x20, 0.75, 0x8040_8020);
                 let pressed = self.ram.r16(PADS + 0xc);
@@ -134,6 +141,7 @@ impl Machine {
                         }
                     }
                     self.config_text(HELP, 0xbc, 0x180, 0.5, 0x8080_8080);
+                    self.draws_in_front(from);
                 } else {
                     self.play_sound(0x300, 9);
                     self.ram.w32(t, 0xf0);
@@ -199,7 +207,7 @@ impl Machine {
 }
 
 /// The easy settings' task (0x1b881c): its mode 3 is the CPU battle mode's settings (both computer fighters, their
-/// costumes, the stage), drawn and run by the program's list menu (0x124138 / 0x12416c).
+/// costumes, the stage), its mode 2 the practice menu's CHARACTER SELECT (the player's fighter and the computer's), drawn and run by the program's list menu (0x124138 / 0x12416c).
 pub const UPDATE_EASY_SETTINGS: u32 = 0x001b_881c;
 
 /// The list menu's record (0x210f80): +2 its state, +3 frozen, +5 horizontal, +6 items, +7 the cursor (1..), +8 its
@@ -213,18 +221,31 @@ const FULL_NAMES: u32 = 0x001f_8a88;
 const COSTUME_NAMES: u32 = 0x001f_8c68;
 const STAGE_NAMES: u32 = 0x001f_8c88;
 const KEPT_STAGE: u32 = 0x0020_d770;
+/// The fight's first fighter; the word a pause menu's screen answers in.
+const FIRST_FIGHTER: u32 = 0x001f_54f8;
+const ANSWER: u32 = 0x001f_4224;
 const T_MARK: u32 = 0x0020_d778;
 const T_COSTUME: u32 = 0x0020_d788;
 const T_START: u32 = 0x0020_d790;
 const T_EXIT: u32 = 0x0020_d798;
 const T_COM1: u32 = 0x0020_d7a0;
 const T_COM2: u32 = 0x0020_d7a8;
+const T_PLAYER: u32 = 0x0020_d780;
+const T_COMPUTER: u32 = 0x0020_6f80;
 const T_CHARACTER_SELECT: u32 = 0x0020_6f18;
 const T_STAGE_SELECT: u32 = 0x0020_6f30;
 const T_STAGE_N: u32 = 0x0020_6f60;
 const T_STAGE_RANDOM: u32 = 0x0020_6f70;
 const NAME_SCALES: [u32; 2] = [0x0020_c390, 0x0020_c394];
 const ITEM_SCALE: u32 = 0x0020_c398;
+/// Mode 2's: its texts are the same but for the fighters' labels.
+const PRACTICE_NAME_SCALES: [u32; 2] = [0x0020_c380, 0x0020_c384];
+const PRACTICE_ITEM_SCALE: u32 = 0x0020_c388;
+const PRACTICE_ITEMS: u32 = 0x001b_9bf8;
+/// A player's record (0x58 bytes, player 1's first): its character (+0xa) and costume (+0xc).
+const CHOSEN: [u32; 2] = [0x001f_539e, 0x001f_53f6];
+/// The computer's character and costume.
+const COMPUTER: u32 = 0x001f_52ae;
 /// The merged pads (held +0xa, pressed +0xc, repeat +0x10), the unlocks' word (the hidden characters).
 const PADS_ALL: u32 = 0x001f_4d30;
 const UNLOCKS: u32 = 0x001f_4bd4;
@@ -318,6 +339,8 @@ impl Machine {
         let mark = item == cur + 0x100 && self.ram.r32(LIST + 0x28) != 0;
         let n = self.offered_characters() as i16;
         let half = 0.5;
+        let practice = self.ram.r32(LIST + 8) == PRACTICE_ITEMS;
+        let (labels, scales, item_scale) = if practice { ([T_PLAYER, T_COMPUTER], PRACTICE_NAME_SCALES, PRACTICE_ITEM_SCALE) } else { ([T_COM1, T_COM2], NAME_SCALES, ITEM_SCALE) };
         match item {
             1 => self.list_step(LIST + 0x38, 1, n),
             2 => self.list_step(LIST + 0x3a, 0, 2),
@@ -332,13 +355,13 @@ impl Machine {
                 self.list_text(T_STAGE_SELECT, 0x58, 0x118, 0.75, 0x8080_8080);
             }
             0x101 | 0x103 => {
-                let (y, name_y, faces_y, field, label, k) = if item == 0x101 { (0x70, 0x8a, 100, 0x38, T_COM1, 0) } else { (0xc0, 0xda, 0xb4, 0x3c, T_COM2, 1) };
+                let (y, name_y, faces_y, field, label, k) = if item == 0x101 { (0x70, 0x8a, 100, 0x38, labels[0], 0) } else { (0xc0, 0xda, 0xb4, 0x3c, labels[1], 1) };
                 if mark {
                     self.list_text(T_MARK, 0x56, y, 0.75, colour);
                 }
                 self.list_text(label, 0x68, y, half, colour);
                 let idx = self.ram.r16(LIST + field) as u32;
-                let s = self.ram.rf32(NAME_SCALES[k]);
+                let s = self.ram.rf32(scales[k]);
                 self.list_text(FULL_NAMES + idx * 0x20, 0xe2, name_y, s, colour);
                 self.list_faces(faces_y, n as i32, idx as i32);
             }
@@ -369,7 +392,7 @@ impl Machine {
                 if mark {
                     self.list_text(T_MARK, 0x56, y, 0.75, colour);
                 }
-                let s = self.ram.rf32(ITEM_SCALE);
+                let s = self.ram.rf32(item_scale);
                 self.list_text(text, 0x68, y, s, colour);
             }
             _ => {}
@@ -407,8 +430,30 @@ impl Machine {
         self.cpu_battle_item(0x1ff);
     }
 
-    /// The easy settings' task's frame (0x1b881c; its mode 3, the CPU battle). Its word 2 on leaving: 0 started, 1
-    /// left by EXIT.
+    /// The stage chosen in the list (0: a random one) made the fight's.
+    fn list_stage(&mut self) -> u16 {
+        let st = self.ram.r16(LIST + 0x40);
+        let stage = if st == 0 { (((self.rand() & 0x7fff) >> 12) + 1) as u16 } else { st };
+        self.ram.w16(0x001f_52b8, stage);
+        stage
+    }
+
+    /// The practice menu's CHARACTER SELECT taken (0x1b8b3c, mode 2): the fighters of the player whose pad took it and
+    /// of the computer, the stage, the options into the match.
+    fn practice_fighters(&mut self) {
+        let chosen = [0x38, 0x3c].map(|at| (self.ram.r8(ORDER + self.ram.r16(LIST + at) as u32) as u16, self.ram.r16(LIST + at + 2)));
+        let second = self.ram.r16(super::ram_map::PADS + 0xa) & 0x840 == 0 && self.ram.r16(super::ram_map::PADS + 0x4a) & 0x840 != 0;
+        let [player, computer] = if second { [CHOSEN[1], CHOSEN[0]] } else { CHOSEN };
+        for (at, (c, costume)) in [(player, chosen[0]), (computer, chosen[1]), (COMPUTER, chosen[1])] {
+            self.ram.w16(at, c);
+            self.ram.w16(at + 2, costume);
+        }
+        self.list_stage();
+        self.f_12aa48(super::title::OPTIONS, 0x4b);
+    }
+
+    /// The easy settings' task's frame (0x1b881c; its mode 3, the CPU battle, and 2, the practice menu's). Its word 2 on
+    /// leaving: 0 started, 1 left by EXIT.
     pub fn update_easy_settings(&mut self, t: u32, msg: u32) -> bool {
         if msg != 0 {
             if msg & 1 != 0 {
@@ -417,6 +462,7 @@ impl Machine {
             }
             return false;
         }
+        let practice = self.ram.r32(t + 4) == 2;
         match self.ram.r32(t) {
             0 => {
                 let set = self.texset_load("isshiki/easysel", 0x10);
@@ -426,22 +472,30 @@ impl Machine {
                 self.ram.fill(LIST, 0, 0x34);
                 self.ram.w8(LIST + 6, 7);
                 self.ram.w8(LIST + 7, 1);
-                self.ram.w32(LIST + 8, 0x001b_a42c);
+                self.ram.w32(LIST + 8, if practice { PRACTICE_ITEMS } else { 0x001b_a42c });
                 self.ram.w16(LIST + 0x10, 0xffff);
                 self.ram.w8(LIST + 4, 0xff);
-                let i1 = self.menu_index(self.ram.r16(0x001f_539e));
-                let i2 = self.menu_index(self.ram.r16(0x001f_53f6));
-                self.ram.w16(LIST + 0x38, i1);
-                self.ram.w16(LIST + 0x3a, self.ram.r16(0x001f_53a0));
-                self.ram.w16(LIST + 0x3c, i2);
-                self.ram.w16(LIST + 0x3e, self.ram.r16(0x001f_53f8));
+                // (practice: the side a player has, against the computer's)
+                let [a, b] = match practice {
+                    true if self.ram.r32(self.ram.r32(FIRST_FIGHTER)) & 2 == 0 => [CHOSEN[0], COMPUTER],
+                    true => [CHOSEN[1], COMPUTER],
+                    false => CHOSEN,
+                };
+                for (at, from) in [(0x38, a), (0x3c, b)] {
+                    self.ram.w16(LIST + at, self.menu_index(self.ram.r16(from)));
+                    self.ram.w16(LIST + at + 2, self.ram.r16(from + 2));
+                }
                 self.ram.w16(LIST + 0x40, self.ram.r32(KEPT_STAGE) as u16);
                 self.ram.w32(LIST + 0x2c, 0x1e);
                 self.ram.w32(LIST + 0x30, 0xf);
                 self.ram.w32(t, 1);
             }
             1 => {
+                let from = self.draws.len();
                 self.list_frame();
+                if practice {
+                    self.draws_in_front(from);
+                }
                 if self.ram.r16(PADS_ALL + 0xc) & 0x840 != 0 {
                     match self.ram.r8(LIST + 7) {
                         6 => {
@@ -458,7 +512,13 @@ impl Machine {
             }
             0xf0 => {
                 self.play_sound(0x300, 9);
-                if self.ram.r8(LIST + 7) == 6 {
+                if practice {
+                    let start = self.ram.r8(LIST + 7) == 6;
+                    if start {
+                        self.practice_fighters();
+                    }
+                    self.ram.w32(ANSWER, start as u32);
+                } else if self.ram.r8(LIST + 7) == 6 {
                     // the CPU battle chosen (0x1b8ba4, mode 3): the fighters, their costumes and the stage set, the
                     // game's watch mode next
                     let c1 = self.ram.r8(ORDER + self.ram.r16(LIST + 0x38) as u32) as u16;
@@ -467,9 +527,7 @@ impl Machine {
                     self.ram.w16(0x001f_53a0, self.ram.r16(LIST + 0x3a));
                     self.ram.w16(0x001f_53f6, c2);
                     self.ram.w16(0x001f_53f8, self.ram.r16(LIST + 0x3e));
-                    let st = self.ram.r16(LIST + 0x40);
-                    let stage = if st == 0 { (((self.rand() & 0x7fff) >> 12) + 1) as u16 } else { st };
-                    self.ram.w16(0x001f_52b8, stage);
+                    let stage = self.list_stage();
                     self.watch = Some(super::title::FightChoice { fighters: [(c1 as u32, self.ram.r16(LIST + 0x3a) as u8), (c2 as u32, self.ram.r16(LIST + 0x3e) as u8)], stage: stage as u32 });
                 }
                 self.ram.w32(KEPT_STAGE, self.ram.r16(LIST + 0x40) as u32);

@@ -2342,6 +2342,7 @@ impl Machine {
             tex_alpha: a0 & 0x1000 == 0,
             z: xyzs.iter().map(|&v| ((v >> 32) & 0xff_ffff) as u32).max().unwrap_or(0),
             prim: prim as u32,
+            tested: self.gs_depth_tested(prim as u32),
             alpha: self.gs_alpha,
             halved,
         });
@@ -7705,6 +7706,7 @@ impl Machine {
             tex_alpha: false,
             z: 0,
             prim: self.gs_regs[0] as u32,
+            tested: self.gs_depth_tested(self.gs_regs[0] as u32),
             alpha: self.gs_alpha,
             halved: false,
         });

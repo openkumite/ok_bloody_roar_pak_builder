@@ -172,9 +172,15 @@ impl Machine {
     }
 
     /// A register of the context the library writes (`reg` names context 1's).
-    fn gs_set_ctx(&mut self, reg1: usize, v: u64) {
+    pub(in super::super) fn gs_set_ctx(&mut self, reg1: usize, v: u64) {
         let reg = if self.gfx_ctx1() { reg1 } else { reg1 + 1 };
         self.gs_set(reg, v);
+    }
+
+    /// Whether a primitive with these PRIM bits is tested against the depths already drawn: its context's TEST (0 until
+    /// the program sets one: as it does then).
+    pub(in super::super) fn gs_depth_tested(&self, prim: u32) -> bool {
+        self.gs_regs[if prim & 0x200 == 0 { TEST_1 } else { TEST_2 }] >> 17 & 3 != 1
     }
 
     /// The sine table's entry `i` (0x4000 a turn).
@@ -262,6 +268,7 @@ impl Machine {
             tex_alpha: flags & 0x1000 == 0,
             z: xyz.iter().map(|&v| z_of(v)).max().unwrap_or(0),
             prim: prim as u32,
+            tested: self.gs_depth_tested(prim as u32),
             alpha: self.gs_alpha,
             halved,
         });
@@ -269,7 +276,19 @@ impl Machine {
 
     /// An untextured quad of one colour.
     fn gfx_push_flat(&mut self, xy: [[f32; 2]; 4], rgba: [f32; 4], z: u32, prim: u64, halved: bool) {
-        self.draws.push(Draw2d { shade: None, xy, uv: [[0.0; 2]; 4], tex: None, rgba: bytes_of(rgba), tex_alpha: false, z, prim: prim as u32, alpha: self.gs_alpha, halved });
+        self.draws.push(Draw2d {
+            shade: None,
+            xy,
+            uv: [[0.0; 2]; 4],
+            tex: None,
+            rgba: bytes_of(rgba),
+            tex_alpha: false,
+            z,
+            prim: prim as u32,
+            tested: self.gs_depth_tested(prim as u32),
+            alpha: self.gs_alpha,
+            halved,
+        });
     }
 
     /// A line between two XYZF2 vertices of colours `ca`, `cb` (RGBAQ values): flat (the second's colour, the GS's

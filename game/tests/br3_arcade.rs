@@ -11,7 +11,7 @@
 //! br3_arcade`. The same demo becomes a video with `br3demo DATA tests/br3/arcade_yugo.demo --video OUT.mp4`.
 
 use bloody_roar_pak::rules::fight::br3::demo::{Demo, DemoRun, Event};
-use bloody_roar_pak::rules::fight::br3::title::Screen;
+use bloody_roar_pak::rules::fight::br3::title::{FightChoice, Screen};
 use bloody_roar_pak::rules::fight::br3::{GameFiles, Machine};
 use std::path::{Path, PathBuf};
 
@@ -84,4 +84,238 @@ fn arcade_yugo() {
     };
     let (run, unported) = play(&dir, "arcade_yugo.demo");
     check_arcade(&run, &unported, 10);
+}
+
+/// `n` frames of `m`, pad 1's `held` in the first.
+fn frames(m: &mut Machine, n: usize, held: u16) {
+    for f in 0..n {
+        m.pads_update([Some(if f == 0 { held } else { 0 }), Some(0), None, None]);
+        m.front_frame();
+        m.sound_cmds.clear();
+    }
+}
+
+#[test]
+fn the_pause_menu_resumes_and_quits() {
+    const START: u16 = 0x800;
+    const CROSS: u16 = 0x40;
+    const UP: u16 = 0x1000;
+    const LEFT: u16 = 0x8000;
+    const PAUSED: u32 = 0x001f_4058;
+    if cfg!(debug_assertions) {
+        eprintln!("br3_arcade: skipped in a debug build (cargo test --release)");
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    let mut m = Machine::new(&program, Box::new(Install(dir))).expect("the machine");
+    assert_eq!([0x20_cce0, 0x20_cce8, 0x20_ccf0, 0x20_cd00, 0x20_cd08].map(|a| m.ram.cstr(a).trim().to_string()), ["QUIT", "YES", "NO", "RESUME", "QUIT"]);
+    m.ram.w16(bloody_roar_pak::rules::fight::br3::ram_map::GAME_MODE, 2);
+    m.fight_start(FightChoice { fighters: [(1, 0), (2, 0)], stage: 1 });
+    frames(&mut m, 1200, 0);
+    assert_eq!((m.screen, m.ram.r16(PAUSED)), (Screen::Fight, 0));
+    let plain = m.draws.len();
+    frames(&mut m, 10, START);
+    assert_ne!(m.ram.r16(PAUSED), 0, "START pauses");
+    assert!(m.draws.len() > plain, "the menu is drawn");
+    frames(&mut m, 30, START);
+    assert_eq!(m.ram.r16(PAUSED), 0, "START on RESUME resumes");
+    // QUIT (the last item), first left with NO, then YES
+    frames(&mut m, 10, START);
+    frames(&mut m, 10, UP);
+    frames(&mut m, 10, CROSS);
+    frames(&mut m, 10, CROSS);
+    assert_eq!(m.screen, Screen::Fight, "NO stays");
+    assert_ne!(m.ram.r16(PAUSED), 0, "NO goes back to the menu");
+    frames(&mut m, 10, CROSS);
+    frames(&mut m, 10, LEFT);
+    frames(&mut m, 300, CROSS);
+    assert!(matches!(m.screen, Screen::Title | Screen::Boot), "YES ends the mode: {:?}", m.screen);
+    assert_eq!(m.ram.r16(PAUSED), 0, "the pause ends with it");
+    assert!(m.unported_calls.is_empty(), "program functions not ported: {:x?}", m.unported_calls);
+}
+
+#[test]
+fn the_practice_menu_sets_and_quits() {
+    const START: u16 = 0x800;
+    const CROSS: u16 = 0x40;
+    const UP: u16 = 0x1000;
+    const RIGHT: u16 = 0x2000;
+    const DOWN: u16 = 0x4000;
+    const LEFT: u16 = 0x8000;
+    const PAUSED: u32 = 0x001f_4058;
+    // what the menu sends the fight: the computer's action (0x11 and up)
+    const ACTION: u32 = 0x001f_422c;
+    // player 1's record, the fighters' table
+    const PLAYERS: u32 = 0x001f_5394;
+    const FIGHTERS: u32 = 0x001f_54f8;
+    if cfg!(debug_assertions) {
+        eprintln!("br3_arcade: skipped in a debug build (cargo test --release)");
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    let mut m = Machine::new(&program, Box::new(Install(dir))).expect("the machine");
+    m.ram.w16(bloody_roar_pak::rules::fight::br3::ram_map::GAME_MODE, 4);
+    m.fight_start(FightChoice { fighters: [(1, 0), (2, 0)], stage: 1 });
+    // (in the game the select's scripts run the practice fight: the screen stays the select)
+    m.screen = Screen::Select;
+    frames(&mut m, 1200, 0);
+    frames(&mut m, 10, START);
+    assert_ne!(m.ram.r16(PAUSED), 0, "START pauses");
+    // ACTION: CROUCH, sent on resuming
+    frames(&mut m, 10, DOWN);
+    frames(&mut m, 10, RIGHT);
+    frames(&mut m, 10, UP);
+    frames(&mut m, 1, START);
+    assert_eq!(m.ram.r32(ACTION), 0x12, "the opponent told to crouch");
+    frames(&mut m, 30, 0);
+    assert_eq!(m.ram.r16(PAUSED), 0, "START on RESUME resumes");
+    // CHARACTER SELECT: EXIT changes nothing, START begins again with the next fighter
+    let chosen = |m: &Machine| m.ram.r16(PLAYERS + 0xa);
+    let was = chosen(&m);
+    frames(&mut m, 10, START);
+    for _ in 0..3 {
+        frames(&mut m, 10, UP);
+    }
+    frames(&mut m, 10, CROSS);
+    frames(&mut m, 10, RIGHT);
+    frames(&mut m, 10, UP);
+    frames(&mut m, 10, CROSS);
+    assert_eq!(chosen(&m), was, "EXIT keeps the fighter");
+    assert_ne!(m.ram.r16(PAUSED), 0, "EXIT goes back to the menu");
+    frames(&mut m, 10, CROSS);
+    frames(&mut m, 10, RIGHT);
+    frames(&mut m, 10, UP);
+    frames(&mut m, 10, UP);
+    frames(&mut m, 10, CROSS);
+    assert_ne!(chosen(&m), was, "START takes the fighter");
+    frames(&mut m, 1200, 0);
+    assert_eq!(m.ram.r16(PAUSED), 0, "the pause ended");
+    assert!(m.live_tasks() > 0 && matches!(m.screen, Screen::Fight | Screen::Select), "a fight again: {:?}", m.screen);
+    let fighter = m.ram.r32(FIGHTERS);
+    assert_eq!(m.ram.r16(fighter + 0xe), chosen(&m), "the fighter is the chosen one");
+    // QUIT (the last item), YES
+    frames(&mut m, 10, START);
+    frames(&mut m, 10, UP);
+    frames(&mut m, 10, CROSS);
+    frames(&mut m, 10, LEFT);
+    frames(&mut m, 300, CROSS);
+    assert!(matches!(m.screen, Screen::Title | Screen::Boot), "YES ends the mode: {:?}", m.screen);
+    assert!(m.unported_calls.is_empty(), "program functions not ported: {:x?}", m.unported_calls);
+}
+
+/// Every fighter in both seats and every stage: random play, with nothing left unported on the way.
+#[test]
+fn every_fighter_and_stage_plays() {
+    if cfg!(debug_assertions) {
+        eprintln!("br3_arcade: skipped in a debug build (cargo test --release)");
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    // (the disc's 14 fighters and 9 stages; the pairings side by side)
+    let pairing = |n: u32| {
+        let mut seed = n + 1;
+        let mut random = move || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            seed >> 16
+        };
+        let (a, b, stage) = (n % 14 + 1, (n + 4) % 14 + 1, n % 9 + 1);
+        let mut m = Machine::new(&program, Box::new(Install(dir.clone()))).expect("the machine");
+        // (versus: both pads play)
+        m.ram.w16(bloody_roar_pak::rules::fight::br3::ram_map::GAME_MODE, 2);
+        m.fight_start(FightChoice { fighters: [(a, (n % 3) as u8), (b, (n / 3 % 3) as u8)], stage });
+        let mut drawn = 0;
+        for f in 0..3600 {
+            let mut held = || if f % 6 < 4 { [0x1000, 0x2000, 0x4000, 0x8000, 0][random() as usize % 5] | [0x10, 0x20, 0x40, 0x80, 0][random() as usize % 5] } else { 0 };
+            m.pads_update([Some(held()), Some(held()), None, None]);
+            m.front_frame();
+            m.sound_cmds.clear();
+            drawn = drawn.max(m.draws3d.len());
+        }
+        (!m.unported_calls.is_empty() || drawn < 3).then(|| format!("{a} against {b} on {stage}: {drawn} models, not ported: {:x?}", m.unported_calls))
+    };
+    let wrong: Vec<String> = std::thread::scope(|s| {
+        let pairing = &pairing;
+        let runs: Vec<_> = (0..14).map(|n| s.spawn(move || pairing(n))).collect();
+        runs.into_iter().filter_map(|r| r.join().expect("the pairing plays")).collect()
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Versus with two pads from the select to a won fight, and survival quit in its pause.
+#[test]
+fn versus_plays_and_survival_quits() {
+    const START: u16 = 0x800;
+    const CROSS: u16 = 0x40;
+    const UP: u16 = 0x1000;
+    const LEFT: u16 = 0x8000;
+    const SQUARE: u16 = 0x80;
+    const PAUSED: u32 = 0x001f_4058;
+    const FIGHTERS: u32 = 0x001f_54f8;
+    if cfg!(debug_assertions) {
+        eprintln!("br3_arcade: skipped in a debug build (cargo test --release)");
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    for mode in [3u16, 5] {
+        let mut m = Machine::new(&program, Box::new(Install(dir.clone()))).expect("the machine");
+        m.ram.w16(bloody_roar_pak::rules::fight::br3::ram_map::GAME_MODE, mode);
+        m.select_start();
+        // both press cross now and then until a fight is on
+        let mut fight = 0;
+        for f in 0..6000 {
+            let held = if f % 40 == 0 { CROSS } else { 0 };
+            m.pads_update([Some(held), Some(held), None, None]);
+            m.front_frame();
+            m.sound_cmds.clear();
+            let on = m.ram.r32(FIGHTERS) != 0 && m.ram.r32(FIGHTERS + 4) != 0 && m.draws3d.len() > 2;
+            fight = if on { fight + 1 } else { 0 };
+            if fight > 600 {
+                break;
+            }
+        }
+        assert!(fight > 600, "mode {mode}: no fight, {:?}", m.screen);
+        // (both seats a player's in versus: neither fighter the computer's)
+        let computers = [0, 4].map(|k| m.ram.r32(m.ram.r32(FIGHTERS + k)) & 2 != 0);
+        assert_eq!(computers, [false, mode == 5], "mode {mode}");
+        if mode == 3 {
+            // player 2 hits player 1, who stands there: the match ends, then the select again
+            let mut again = false;
+            for f in 0..30000 {
+                let held = if f % 12 < 3 { SQUARE } else { LEFT };
+                m.pads_update([Some(0), Some(held), None, None]);
+                m.front_frame();
+                m.sound_cmds.clear();
+                again |= matches!(m.screen, Screen::Flow);
+                if again && m.screen == Screen::Select {
+                    break;
+                }
+            }
+            assert!(again, "the match ends: {:?}", m.screen);
+        } else {
+            frames(&mut m, 10, START);
+            assert_ne!(m.ram.r16(PAUSED), 0, "START pauses");
+            frames(&mut m, 10, UP);
+            frames(&mut m, 10, CROSS);
+            frames(&mut m, 10, LEFT);
+            frames(&mut m, 400, CROSS);
+            assert!(matches!(m.screen, Screen::Title | Screen::Boot), "YES ends the mode: {:?}", m.screen);
+        }
+        assert!(m.unported_calls.is_empty(), "mode {mode}: program functions not ported: {:x?}", m.unported_calls);
+    }
 }

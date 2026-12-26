@@ -26,7 +26,7 @@ const SELECT_MODE: [(u32, u16); 4] = [(MODE_FLAGS, 9), (0x001f_5292, 6), (GAME_M
 
 /// The options (system variable 0x39), the players' records (4 × 0x58 bytes), the table the players' +0x1c comes
 /// from, the arcade's stages (0xc bytes each, from 0x1f52d4).
-const OPTIONS: u32 = 0x001f_4bb0;
+pub(super) const OPTIONS: u32 = 0x001f_4bb0;
 const PLAYERS: u32 = 0x001f_5394;
 const PLAYER_TABLE: u32 = 0x001f_5d20;
 const LADDER: u32 = 0x001f_52d4;
@@ -119,6 +119,7 @@ impl Machine {
     pub fn select_start(&mut self) -> u32 {
         self.screen = Screen::Select;
         self.screen_setup();
+        self.pause_menu_start();
         self.arcade_entry();
         self.texset_load("isshiki/loading", 0x10010);
         let t = self.run_script_in("isshiki/select/select", 3, 0, true);
@@ -378,6 +379,9 @@ impl Machine {
             // plays the opening movie first, not ported)
             Screen::Title => Screen::Demo,
             Screen::Demo => Screen::Title,
+            // the same event from a fight the select ran itself, quit in its pause: the flow is over already (0x12bbf0
+            // cleared the mode)
+            Screen::Select if self.flow_event == Some(3) && !fighting_mode(self.ram.r16(GAME_MODE)) => Screen::Flow,
             // a character chosen: the scripts' flow event 3 (on to the fight)
             Screen::Select if self.flow_event == Some(3) => Screen::Fight,
             // the flow's step done: the next stage's fight (state 3, the ladder's next entry) through the VS screen
@@ -471,6 +475,7 @@ impl Machine {
         self.screen = Screen::Flow;
         self.flow_frames = 0;
         self.screen_setup();
+        self.pause_menu_start();
         self.texset_load("isshiki/loading", 0x10010);
         self.screen_shown();
         0
@@ -522,6 +527,7 @@ impl Machine {
     pub(super) fn fight_screen_enter(&mut self, choice: FightChoice) {
         self.screen = Screen::Fight;
         self.screen_setup();
+        self.pause_menu_start();
         if self.ram.r16(PLAYERS + 6) != 2 {
             self.arcade_entry();
             self.ram.w16(PLAYERS + 0xa, choice.fighters[0].0 as u16);
@@ -532,7 +538,7 @@ impl Machine {
     }
 
     /// The screen's tasks still running (with an update; the system tasks, which run across the screens, left out).
-    fn live_tasks(&self) -> u32 {
+    pub fn live_tasks(&self) -> u32 {
         let head = super::ram_map::TASK_HEAD;
         let (mut node, mut n) = (self.ram.r32(head), 0);
         while node != head {
@@ -576,8 +582,17 @@ impl Machine {
         self.ti_copies.clear();
         self.textures_generation += 1;
         self.build_sine_table();
+        // the pause ends with its screen (its menu's data was in the pool)
+        self.f_11cfe4(0);
         // a 4-fighter fight's rules end with its screen
         self.multi = None;
+    }
+
+    /// The pause menu of a fighting mode, as the loop that holds its select and fights chooses it (SLES-50203
+    /// 0x16d520): the practice menu in practice, else RESUME / CONTROLLER CONFIG / QUIT.
+    fn pause_menu_start(&mut self) {
+        let practice = self.ram.r16(GAME_MODE) == 4;
+        self.f_11cfe4(if practice { 3 } else { 2 });
     }
 
     /// What every screen's start sets up: the texture and sprite sets' lists, the screens' and effects' lists, the

@@ -1134,6 +1134,7 @@ impl Machine {
             tex_alpha: false,
             z,
             prim,
+            tested: self.gs_depth_tested(prim),
             alpha: self.gs_alpha,
             halved: self.ram.r8(0x001f_420f) == 0,
         });

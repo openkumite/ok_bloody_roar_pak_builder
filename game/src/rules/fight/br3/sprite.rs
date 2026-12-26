@@ -743,6 +743,7 @@ impl Machine {
             tex_alpha: df & 0x1000 == 0,
             z,
             prim: self.ram.r32(PRIM_BITS) | 0x114,
+            tested: self.gs_depth_tested(self.ram.r32(PRIM_BITS) | 0x114),
             alpha: self.gs_alpha,
             halved,
         });
@@ -791,6 +792,7 @@ impl Machine {
             tex_alpha: df & 0x1000 == 0,
             z,
             prim: self.ram.r32(PRIM_BITS) | 0x114,
+            tested: self.gs_depth_tested(self.ram.r32(PRIM_BITS) | 0x114),
             alpha: self.gs_alpha,
             halved,
         });
