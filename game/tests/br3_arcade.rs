@@ -11,6 +11,7 @@
 //! br3_arcade`. The same demo becomes a video with `br3demo DATA tests/br3/arcade_yugo.demo --video OUT.mp4`.
 
 use bloody_roar_pak::rules::fight::br3::demo::{Demo, DemoRun, Event};
+use bloody_roar_pak::rules::fight::br3::multi::{MultiFight, MultiMode};
 use bloody_roar_pak::rules::fight::br3::title::{FightChoice, Screen};
 use bloody_roar_pak::rules::fight::br3::{GameFiles, Machine};
 use std::path::{Path, PathBuf};
@@ -317,5 +318,34 @@ fn versus_plays_and_survival_quits() {
             assert!(matches!(m.screen, Screen::Title | Screen::Boot), "YES ends the mode: {:?}", m.screen);
         }
         assert!(m.unported_calls.is_empty(), "mode {mode}: program functions not ported: {:x?}", m.unported_calls);
+    }
+}
+
+/// START and CROSS on a pad without a fighter leave a 4-fighter fight alone: the arcade's challenger ends the fight.
+#[test]
+fn no_one_joins_a_multi_battle() {
+    const START_CROSS: u16 = 0x840;
+    if cfg!(debug_assertions) {
+        eprintln!("br3_arcade: skipped in a debug build (cargo test --release)");
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    for mode in [MultiMode::Team2v2, MultiMode::FreeForAll] {
+        let mut m = Machine::new(&program, Box::new(Install(dir.clone()))).expect("the machine");
+        // as the modes' menu starts it (the arcade's game mode, whose challenger this is)
+        m.ram.w16(bloody_roar_pak::rules::fight::br3::ram_map::GAME_MODE, 2);
+        m.multi_fight_start(MultiFight { mode, fighters: [Some((1, 0)), Some((9, 0)), Some((6, 1)), Some((1, 2))], human: [true, false, false, false], stage: 4 });
+        for f in 0..2000 {
+            let idle = Some(if f > 900 && f % 100 == 0 { START_CROSS } else { 0 });
+            m.pads_update([Some(0), idle, idle, idle]);
+            m.front_frame();
+            m.sound_cmds.clear();
+            assert_eq!(m.screen, Screen::Fight, "{mode:?}: the fight goes on, frame {f}");
+        }
+        assert!(m.unported_calls.is_empty(), "program functions not ported: {:x?}", m.unported_calls);
     }
 }

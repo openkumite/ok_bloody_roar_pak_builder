@@ -4139,7 +4139,8 @@ impl Machine {
     /// 1 joining (+6 2 unless the flow word has 2) and 2 playing: +0x14 and +0x18 counted; 3 the continue
     /// countdown (game mode 2 while the flow runs: cross rounds it to the second, start below 0x2f8 continues
     /// 0x12f2cc, a tick sound each second, closed at 0 by 0x12f4b8 1; else closed at once); 4 closed (0x12f4b8 0)
-    /// when +0x18 counts down to 0.
+    /// when +0x18 counts down to 0. Engine addition: an idle record does not join a 4-fighter fight (the join is the
+    /// arcade's challenger, which ends the fight for a versus select).
     pub(crate) fn f_12f5f8(&mut self, a0: u32) {
         let bm = 0x1f5288u32;
         if self.ram.r16(a0) & 1 == 0 {
@@ -4161,7 +4162,7 @@ impl Machine {
                 if f & 0x10 != 0 && (t as i32) >= 0xb4 {
                     self.ram.w16(a0, f & 0xffef);
                 }
-                if self.f_12be94() == 1 {
+                if self.multi_on() || self.f_12be94() == 1 {
                     return;
                 }
                 if self.ram.ri16(0x1f4058) != 0 {

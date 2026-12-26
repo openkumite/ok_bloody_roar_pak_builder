@@ -159,7 +159,7 @@ impl Machine {
     }
 
     /// Whether a 4-fighter fight's rules apply (one runs, on the fight screen).
-    pub(super) fn multi_on(&self) -> bool {
+    pub(crate) fn multi_on(&self) -> bool {
         self.multi.is_some() && self.screen == super::title::Screen::Fight
     }
 

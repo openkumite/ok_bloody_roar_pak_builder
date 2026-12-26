@@ -92,6 +92,8 @@ const MODES: [(MultiMode, usize); 3] = [(MultiMode::Team2v2, 4), (MultiMode::Fre
 const CELLS: usize = 15;
 const COLUMNS: usize = 8;
 const RANDOM_CELL: usize = 14;
+/// Each character's costumes.
+const COSTUMES: u8 = 3;
 /// The frames everyone's picks stay on screen before the stage select.
 const READY_FRAMES: u32 = 40;
 
@@ -140,6 +142,17 @@ impl MultiMenu {
     /// The mode taken and its fighters.
     fn mode(&self) -> (MultiMode, usize) {
         MODES[self.mode.min(MODES.len() - 1)]
+    }
+
+    /// The first costume from `want` on, `step` apart, that no other slot than `k` picked for the character `ch`
+    /// (None the random one: any); None when all are taken.
+    fn free_costume(&self, k: usize, ch: Option<u32>, want: u8, step: u8) -> Option<u8> {
+        (0..COSTUMES).map(|i| (want + i * step) % COSTUMES).find(|&cs| ch.is_none_or(|ch| (0..4).all(|j| j == k || self.pick[j] != Some((ch, cs)))))
+    }
+
+    /// The costume slot `k` gets with the character `ch`: its own, or the next free one.
+    fn costume_shown(&self, k: usize, ch: Option<u32>) -> u8 {
+        self.free_costume(k, ch, self.costume[k], 1).unwrap_or(self.costume[k])
     }
 }
 
@@ -397,23 +410,25 @@ impl Machine {
                 }
                 if pressed & (B_L1 | B_R1) != 0 {
                     self.play_sound(0x300, 0xb);
-                    let s = self.multi_menu.costume[tg];
-                    self.multi_menu.costume[tg] = if pressed & B_R1 != 0 { (s + 1) % 3 } else { (s + 2) % 3 };
+                    let ch = self.mm_cell_shown(c);
+                    let step = if pressed & B_R1 != 0 { 1 } else { COSTUMES - 1 };
+                    let s = self.multi_menu.costume_shown(tg, ch);
+                    self.multi_menu.costume[tg] = self.multi_menu.free_costume(tg, ch, s + step, step).unwrap_or(s);
                 }
                 if pressed & B_CROSS != 0 || (k == 0 && pressed & B_START != 0) {
-                    self.play_sound(0x300, 9);
-                    let ch = self.mm_cell_character(c);
-                    let costume = self.multi_menu.costume[tg];
-                    self.multi_menu.pick[tg] = Some((ch, costume));
+                    // (every costume of the character taken: no pick)
+                    if let Some(pick) = self.mm_pick(tg, c, self.multi_menu.costume[tg]) {
+                        self.play_sound(0x300, 9);
+                        self.multi_menu.pick[tg] = Some(pick);
+                    }
                     continue;
                 }
                 if k == first && tg != k && pressed & B_SELECT != 0 {
                     self.play_sound(0x300, 9);
                     for j in 0..n {
                         if !self.multi_menu.human[j] && self.multi_menu.pick[j].is_none() {
-                            let ch = self.mm_cell_character(RANDOM_CELL);
-                            let costume = (self.rand() >> 8) as u8 % 3;
-                            self.multi_menu.pick[j] = Some((ch, costume));
+                            let costume = (self.rand() >> 8) as u8 % COSTUMES;
+                            self.multi_menu.pick[j] = self.mm_pick(j, RANDOM_CELL, costume);
                         }
                     }
                     continue;
@@ -452,13 +467,19 @@ impl Machine {
         self.mm_select_draw(mode, n, first);
     }
 
-    /// The game's character number of a grid cell (the menus' order; the random cell a random one of the 14).
-    fn mm_cell_character(&mut self, c: usize) -> u32 {
-        if c >= RANDOM_CELL {
-            let i = 1 + (self.rand() >> 8) % 14;
-            return self.ram.r8(ORDER + i) as u32;
-        }
-        self.ram.r8(ORDER + 1 + c as u32) as u32
+    /// Slot `k`'s pick on the grid cell `c` with the costume `want`, or the next one no other slot has of the same
+    /// character; None when all are taken (the random cell: the next character in the menus' order that has one).
+    fn mm_pick(&mut self, k: usize, c: usize, want: u8) -> Option<(u32, u8)> {
+        let (from, tries) = if c >= RANDOM_CELL { ((self.rand() >> 8) as usize % RANDOM_CELL, RANDOM_CELL) } else { (c, 1) };
+        (0..tries).find_map(|i| {
+            let ch = self.mm_cell_shown((from + i) % RANDOM_CELL)?;
+            Some((ch, self.multi_menu.free_costume(k, Some(ch), want, 1)?))
+        })
+    }
+
+    /// The game's character number of a grid cell (the menus' order), None for the random one.
+    fn mm_cell_shown(&self, c: usize) -> Option<u32> {
+        (c < RANDOM_CELL).then(|| self.ram.r8(ORDER + 1 + c as u32) as u32)
     }
 
     /// A grid cell's centre.
@@ -539,12 +560,14 @@ impl Machine {
             let next_cpu = (0..n).find(|&j| !mm.human[j] && mm.pick[j].is_none());
             (mm.pick[first].is_some() && next_cpu == Some(k)).then_some(first)
         };
+        // (all the costumes of the character the cursor is on taken by the others)
+        let mut taken = false;
         let shown: Option<(Option<u32>, u8)> = match (mm.pick[k], picker) {
             (Some((ch, cs)), _) => Some((Some(ch), cs)),
             (None, Some(p)) => {
-                let c = mm.cursor[p];
-                let ch = (c < RANDOM_CELL).then(|| self.ram.r8(ORDER + 1 + c as u32) as u32);
-                Some((ch, mm.costume[k]))
+                let ch = self.mm_cell_shown(mm.cursor[p]);
+                taken = mm.free_costume(k, ch, 0, 1).is_none();
+                Some((ch, mm.costume_shown(k, ch)))
             }
             _ => None,
         };
@@ -560,8 +583,12 @@ impl Machine {
                 let (img, col, row) = ch.map_or(PLATE_RANDOM, |c| PLATES[(c as usize - 1).min(13)]);
                 let plates = self.mm_image("isshiki/chrsel", IMG_PLATES[img]);
                 self.mm_pic(plates, [col * 224, row * 64, 224, 64], cx, 360.0, 144.0, 42.0, WHITE);
-                let cs = format!("{}", costume + 1);
-                self.mm_text_ram_centred(1, T_COSTUME, cs.as_bytes(), cx, 386.0, 0.5, GREY);
+                if taken {
+                    self.mm_text_centred(1, b"TAKEN", cx, 386.0, 0.5, GREY);
+                } else {
+                    let cs = format!("{}", costume + 1);
+                    self.mm_text_ram_centred(1, T_COSTUME, cs.as_bytes(), cx, 386.0, 0.5, GREY);
+                }
                 if mm.pick[k].is_some() {
                     self.mm_text_centred(2, b"OK", cx, 400.0, 0.7, WHITE);
                 }
@@ -799,5 +826,24 @@ impl Machine {
         let w = self.text_width(font, SCRATCH) * scale;
         let left = x - w / 2.0 + cell * scale / 2.0;
         self.draw_text(font, [left, y + cell * scale / 2.0, 0.0], [scale, scale], colour, SCRATCH);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_costume_is_one_fighters() {
+        let mut mm = MultiMenu { mode: 2, ..Default::default() };
+        mm.pick[0] = Some((10, 0));
+        assert_eq!(mm.free_costume(1, Some(10), 0, 1), Some(1), "the next one");
+        assert_eq!(mm.free_costume(1, Some(10), 0, 2), Some(2), "the one before");
+        assert_eq!(mm.free_costume(1, Some(9), 0, 1), Some(0), "another character");
+        assert_eq!(mm.free_costume(0, Some(10), 0, 1), Some(0), "its own pick");
+        assert_eq!(mm.free_costume(1, None, 0, 1), Some(0), "the random cell");
+        mm.pick[1] = Some((10, 1));
+        mm.pick[2] = Some((10, 2));
+        assert_eq!(mm.free_costume(3, Some(10), 0, 1), None, "all taken");
     }
 }

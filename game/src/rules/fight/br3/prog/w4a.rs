@@ -313,8 +313,11 @@ impl Machine {
     /// 0x12f548: the player record `a0`'s overlay (connected records only, +0 bit 0): 0x12ee8c with kind 1 when
     /// the flow word has bit 0, or (unless the record waits to continue, state 3) only one record waits to
     /// continue (0x12be94), or the flow's input has 0x40 (0x12bd8c), or the stage table is finished (0x12bdbc);
-    /// kind 0 else. `a1` passed on.
+    /// kind 0 else. `a1` passed on. Engine addition: none in a 4-fighter fight, which no one can join (`f_12f5f8`).
     pub(crate) fn f_12f548(&mut self, a0: u32, a1: u32) {
+        if self.multi_on() {
+            return;
+        }
         if self.ram.r16(a0) & 1 == 0 {
             return;
         }

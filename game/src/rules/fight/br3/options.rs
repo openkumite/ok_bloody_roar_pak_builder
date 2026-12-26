@@ -331,6 +331,11 @@ impl Machine {
         }
     }
 
+    /// Whether the list's two fighters are one character in one costume.
+    fn list_twins(&self) -> bool {
+        self.ram.r32(LIST + 0x38) == self.ram.r32(LIST + 0x3c)
+    }
+
     /// The CPU battle screen's handler (0x1ba42c): `item` k = the cursor's item to step, 0x100 the background,
     /// 0x100 + k item k drawn, 0x1ff the end.
     fn cpu_battle_item(&mut self, item: u32) {
@@ -343,11 +348,20 @@ impl Machine {
         let (labels, scales, item_scale) = if practice { ([T_PLAYER, T_COMPUTER], PRACTICE_NAME_SCALES, PRACTICE_ITEM_SCALE) } else { ([T_COM1, T_COM2], NAME_SCALES, ITEM_SCALE) };
         match item {
             1 => self.list_step(LIST + 0x38, 1, n),
-            2 => self.list_step(LIST + 0x3a, 0, 2),
+            2 | 4 => {
+                let field = if item == 2 { LIST + 0x3a } else { LIST + 0x3e };
+                self.list_step(field, 0, 2);
+                // (the practice's two of one character: over the other's costume)
+                if practice && self.list_twins() {
+                    self.list_step(field, 0, 2);
+                }
+            }
             3 => self.list_step(LIST + 0x3c, 1, n),
-            4 => self.list_step(LIST + 0x3e, 0, 2),
             5 => self.list_step(LIST + 0x40, 0, 9),
             0x100 => {
+                if practice && self.list_twins() {
+                    self.ram.w16(LIST + 0x3e, (self.ram.r16(LIST + 0x3e) + 1) % 3);
+                }
                 let sx = self.ram.r16(0x001f_41b8) as i16 as i32;
                 let sy = self.ram.r16(0x001f_41ba) as i16 as i32;
                 self.prim_scaled_uv(0, sx + 0x38 + 0x108, sy + 0x30 + 0xb0, 0xff_fffe, 0x210, 0x160, [0, 0, 0, 0x40], 0, [0, 0, 0x210, 0x160]);
