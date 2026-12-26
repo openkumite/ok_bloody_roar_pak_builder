@@ -215,6 +215,9 @@ fn the_practice_menu_sets_and_quits() {
 /// Every fighter in both seats and every stage: random play, with nothing left unported on the way.
 #[test]
 fn every_fighter_and_stage_plays() {
+    const FIGHTERS: u32 = 0x001f_54f8;
+    const PLAYERS: u32 = 0x001f_5394;
+    const STAGE: u32 = 0x001f_52b8;
     if cfg!(debug_assertions) {
         eprintln!("br3_arcade: skipped in a debug build (cargo test --release)");
         return;
@@ -233,18 +236,39 @@ fn every_fighter_and_stage_plays() {
         };
         let (a, b, stage) = (n % 14 + 1, (n + 4) % 14 + 1, n % 9 + 1);
         let mut m = Machine::new(&program, Box::new(Install(dir.clone()))).expect("the machine");
-        // (versus: both pads play)
-        m.ram.w16(bloody_roar_pak::rules::fight::br3::ram_map::GAME_MODE, 2);
-        m.fight_start(FightChoice { fighters: [(a, (n % 3) as u8), (b, (n / 3 % 3) as u8)], stage });
-        let mut drawn = 0;
+        // versus, both pads playing: through the select, its picks and stage written over once it runs
+        m.ram.w16(bloody_roar_pak::rules::fight::br3::ram_map::GAME_MODE, 3);
+        m.select_start();
+        let made = |m: &Machine| [0, 4].map(|k| m.ram.r32(FIGHTERS + k)).into_iter().all(|o| o != 0);
+        for f in 0..5000 {
+            if made(&m) {
+                break;
+            }
+            if f > 200 {
+                for (r, ch, costume) in [(PLAYERS, a, n % 3), (PLAYERS + 0x58, b, n / 3 % 3)] {
+                    m.ram.w16(r + 0xa, ch as u16);
+                    m.ram.w16(r + 0xc, costume as u16);
+                }
+            }
+            m.ram.w16(STAGE, stage as u16);
+            let held = if f % 40 == 0 { 0x40 } else { 0 };
+            m.pads_update([Some(held), Some(held), None, None]);
+            m.front_frame();
+            m.sound_cmds.clear();
+        }
+        let fighters = [0, 4].map(|k| m.ram.r32(FIGHTERS + k)).map(|o| if o == 0 { 0 } else { m.ram.r16(o + 0xe) as u32 });
+        let (mut drawn, mut fought) = (0, 0);
         for f in 0..3600 {
             let mut held = || if f % 6 < 4 { [0x1000, 0x2000, 0x4000, 0x8000, 0][random() as usize % 5] | [0x10, 0x20, 0x40, 0x80, 0][random() as usize % 5] } else { 0 };
             m.pads_update([Some(held()), Some(held()), None, None]);
             m.front_frame();
             m.sound_cmds.clear();
             drawn = drawn.max(m.draws3d.len());
+            fought += made(&m) as u32;
         }
-        (!m.unported_calls.is_empty() || drawn < 3).then(|| format!("{a} against {b} on {stage}: {drawn} models, not ported: {:x?}", m.unported_calls))
+        // (a match of random play lasts longer than half of this)
+        let wrong = !m.unported_calls.is_empty() || drawn < 3 || fighters != [a, b] || fought < 1800;
+        wrong.then(|| format!("{a} against {b} on {stage}: made {fighters:?}, fought {fought} frames, {drawn} models, not ported: {:x?}", m.unported_calls))
     };
     let wrong: Vec<String> = std::thread::scope(|s| {
         let pairing = &pairing;
