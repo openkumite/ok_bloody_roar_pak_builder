@@ -94,7 +94,7 @@ impl Machine {
     // ---- engine helpers
 
     pub(super) fn m4(&self, a: u32) -> M4 {
-        std::array::from_fn(|r| self.ram.rv4(a + 16 * r as u32))
+        self.ram.rm4(a)
     }
 
     fn put_m4(&mut self, a: u32, m: &M4) {

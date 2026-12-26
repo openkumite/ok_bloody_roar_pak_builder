@@ -10,7 +10,8 @@
 //!   moved and scaled the same way, shown while they are;
 //! - FREE FOR ALL: each fighter's round wins (`MultiState::wins`) as the game's round marks (its marks count the
 //!   sides' wins, which here are the slots' own), the game's marks left out (`multi_hud_hides`); 2 VS 2 keeps the
-//!   game's, per team.
+//!   game's, per team;
+//! - the hits' count (the script's "N HIT"), which the game writes where the second life bars are: under them.
 //!
 //! State: in the RAM (the copied gauges, the engine's task) and `MultiState` (which gauges were copied)
 
@@ -68,6 +69,11 @@ const MARK_Y: f32 = 70.0;
 const MARK_SCALE: f32 = 0.5;
 /// The beast meter's plate (u, v, w, h).
 const BEAST_PLATE: [i32; 4] = [128, 152, 128, 16];
+
+/// The hits' count: its font, the y of its middle in the script, and under the second life bars, plates and round marks.
+const HITS_FONT: u32 = 2;
+const HITS_Y: f32 = 104.0;
+const HITS_UNDER_Y: f32 = 134.0;
 
 /// A sprite of the HUD the engine follows.
 #[derive(Clone, Copy)]
@@ -260,6 +266,15 @@ impl Machine {
         }
         let (u, v, w) = (self.ram.ri32(s + 0x38), self.ram.ri32(s + 0x3c), self.ram.ri32(s + 0x40));
         MARK_UV.contains(&u) && v == 32 && w == 32 && self.ram.rf32(s + 0x60) == MARK_SCALE
+    }
+
+    /// Where a text of the script's in `font` at `y` goes: the hits' count of a 4-fighter fight under its life bars.
+    pub(super) fn multi_text_y(&self, font: u32, y: f32) -> f32 {
+        if self.multi.is_some() && font == HITS_FONT && y == HITS_Y {
+            HITS_UNDER_Y
+        } else {
+            y
+        }
     }
 
     /// The engine's HUD task (`UPDATE_MULTI_HUD`): message bit 1 ends it; each frame the name plates and the beast

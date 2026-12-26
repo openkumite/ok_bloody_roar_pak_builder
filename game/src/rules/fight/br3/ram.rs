@@ -27,16 +27,21 @@ fn at(a: u32) -> usize {
     (a & (RAM_SIZE as u32 - 1)) as usize
 }
 
-/// A debug watch: writes of a word at this address logged with their backtrace (0: none; `br3vm`'s OKB_BR3WATCH).
+/// The debug watches are the PC tools': the pak's logic writes without them.
+const WATCHES: bool = cfg!(not(target_family = "wasm"));
 /// A debug watch: NaNs written in [lo, hi) logged with their backtrace (the first three; `br3vm`'s OKB_BR3NANWATCH).
 pub static NAN_WATCH_LO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub static NAN_WATCH_HI: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub static NAN_WATCH_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// A debug watch: writes of a word at this address logged with their backtrace (0: none; `br3vm`'s OKB_BR3WATCH).
 pub static WATCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// `WATCH`'s check: a write of `v` at `a` (any width) in the watched word logged with its backtrace.
 #[inline]
 fn watch(a: u32, v: u32) {
+    if !WATCHES {
+        return;
+    }
     let w = WATCH.load(std::sync::atomic::Ordering::Relaxed);
     if w != 0 && (a & !3) == (w & !3) {
         log::info!("br3 watch: {a:#x} = {v:#x}\n{}", std::backtrace::Backtrace::force_capture());
@@ -172,7 +177,7 @@ impl Ram {
     #[inline]
     pub fn wf32(&mut self, a: u32, v: f32) {
         let lo = NAN_WATCH_LO.load(std::sync::atomic::Ordering::Relaxed);
-        if lo != 0 && a >= lo && a < NAN_WATCH_HI.load(std::sync::atomic::Ordering::Relaxed) && !v.is_finite() {
+        if WATCHES && lo != 0 && a >= lo && a < NAN_WATCH_HI.load(std::sync::atomic::Ordering::Relaxed) && !v.is_finite() {
             let n = NAN_WATCH_N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if n < 3 {
                 log::info!("br3 NaN watch: {a:#x} = {v}\n{}", std::backtrace::Backtrace::force_capture());
@@ -202,12 +207,46 @@ impl Ram {
     pub fn rv4(&self, a: u32) -> [f32; 4] {
         [self.rf32(a), self.rf32(a + 4), self.rf32(a + 8), self.rf32(a + 12)]
     }
+    /// The 4x4 matrix at `a`, row by row.
+    #[inline]
+    pub fn rm4(&self, a: u32) -> [[f32; 4]; 4] {
+        let i = at(a);
+        let mut m = [[0.0; 4]; 4];
+        for (v, b) in m.as_flattened_mut().iter_mut().zip(self.bytes[i..i + 64].as_chunks::<4>().0) {
+            *v = f32::from_le_bytes(*b);
+        }
+        m
+    }
+    /// A 4x4 matrix written at `a`, row by row.
+    #[inline]
+    pub fn wm4(&mut self, a: u32, m: &[[f32; 4]; 4]) {
+        let i = at(a);
+        // (through wf32 with the watches, which see each float)
+        if WATCHES || i + 64 > RAM_SIZE {
+            for (r, row) in m.iter().enumerate() {
+                self.wv4(a + 16 * r as u32, *row);
+            }
+            return;
+        }
+        for (to, v) in self.bytes[i..i + 64].as_chunks_mut::<4>().0.iter_mut().zip(m.as_flattened()) {
+            *to = v.to_le_bytes();
+        }
+        self.touch(i, 64);
+    }
     #[inline]
     pub fn wv4(&mut self, a: u32, v: [f32; 4]) {
-        // (through wf32: the NaN watch sees vectors too)
-        for (k, x) in v.iter().enumerate() {
-            self.wf32(a + 4 * k as u32, *x);
+        let i = at(a);
+        // (through wf32 with the watches: the NaN watch sees vectors too)
+        if WATCHES || i + 16 > RAM_SIZE {
+            for (k, x) in v.iter().enumerate() {
+                self.wf32(a + 4 * k as u32, *x);
+            }
+            return;
         }
+        for (to, x) in self.bytes[i..i + 16].as_chunks_mut::<4>().0.iter_mut().zip(v) {
+            *to = x.to_le_bytes();
+        }
+        self.touch(i, 16);
     }
     /// `n` bytes copied from `src` to `dst` (as the program's word, doubleword and quadword copies do).
     pub fn copy(&mut self, dst: u32, src: u32, n: u32) {
