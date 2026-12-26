@@ -4,7 +4,7 @@
 //!
 //! State: the whole of it (a snapshot of the RAM is the game's state)
 
-use super::ram_map::{DATA_SECTIONS, LIT4, PAL_CRC32, PAL_DATA_POINTERS, PAL_DELTA, PAL_FLOAT_TAIL, PAL_STRING_BLOCK, RAM_SIZE};
+use super::ram_map::{DATA_SECTIONS, LIT4, PAL_CRC32, PAL_DATA_POINTERS, PAL_DELTA, PAL_FLOAT_TAIL, PAL_QUIT, PAL_STRING_BLOCK, PAUSE_QUIT, RAM_SIZE};
 
 /// The pages [`Ram::take_touched`] counts in.
 pub const PAGE: usize = 4096;
@@ -101,6 +101,7 @@ impl Ram {
         // The small data has an additional PAL TV label before the script name suffixes.
         // Shift its pointers along with the rest of the block after relocating their targets.
         self.bytes.copy_within(PAL_STRING_BLOCK, PAL_STRING_BLOCK.start - 8);
+        self.bytes.copy_within(PAL_QUIT, PAUSE_QUIT);
         self.bytes.copy_within(PAL_FLOAT_TAIL, PAL_FLOAT_TAIL.start + 4);
     }
 
@@ -256,6 +257,11 @@ mod tests {
         ram.w32(0x20cc18, 123);
         ram.w32(0x20cc20, 0); // the empty suffix of a fighter script
         ram.w32(0x20c368, 456);
+        // the pause's strings: the confirmation's title (QUIT), its YES and NO, PAUSE, RESUME
+        for k in 0..5 {
+            ram.w32(0x20cce8 + 8 * k, 1 + k);
+        }
+        ram.w32(0x20cd10, 0x20cca0);
         ram.relocate_europe();
         assert_eq!(ram.r32(0x1f8de0), 0x20da90);
         assert_eq!(ram.r32(0x1f5520), 0x20c5b8);
@@ -263,6 +269,8 @@ mod tests {
         assert_eq!(ram.r32(0x1f64a0), 0x14a694);
         assert_eq!(ram.r32(0x20cc18), 0);
         assert_eq!(ram.r32(0x20c36c), 456);
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|k| ram.r32(0x20cce0 + 8 * k)), [1, 2, 3, 4, 5, 1]);
+        assert_eq!(ram.r32(0x20cd10), 0x20cd20);
     }
 
     #[test]

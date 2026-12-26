@@ -276,10 +276,34 @@ impl Machine {
                 let len = (dx * dx + dy * dy).sqrt();
                 let (nx, ny) = if len > 0.0 { (-dy / len * 0.5, dx / len * 0.5) } else { (0.5, 0.0) };
                 let xy = [[p0[0] - nx, p0[1] - ny], [p1[0] - nx, p1[1] - ny], [p0[0] + nx, p0[1] + ny], [p1[0] + nx, p1[1] + ny]];
-                self.draws.push(Draw2d { shade: None, xy, uv: [[0.0; 2]; 4], tex: None, rgba: colour, tex_alpha: false, z: o[2] as u32, prim, alpha: self.gs_alpha, halved });
+                self.draws.push(Draw2d {
+                    shade: None,
+                    xy,
+                    uv: [[0.0; 2]; 4],
+                    tex: None,
+                    rgba: colour,
+                    tex_alpha: false,
+                    z: (o[2] >> 4) as u32 & 0xff_ffff,
+                    prim,
+                    tested: self.gs_depth_tested(prim),
+                    alpha: self.gs_alpha,
+                    halved,
+                });
             } else if kind == 4 && k >= 2 {
                 let (p0, p1, p2) = (px(&verts[k - 2].0), px(&verts[k - 1].0), px(&o));
-                self.draws.push(Draw2d { shade: None, xy: [p0, p1, p2, p2], uv: [[0.0; 2]; 4], tex: None, rgba: colour, tex_alpha: false, z: o[2] as u32, prim, alpha: self.gs_alpha, halved });
+                self.draws.push(Draw2d {
+                    shade: None,
+                    xy: [p0, p1, p2, p2],
+                    uv: [[0.0; 2]; 4],
+                    tex: None,
+                    rgba: colour,
+                    tex_alpha: false,
+                    z: (o[2] >> 4) as u32 & 0xff_ffff,
+                    prim,
+                    tested: self.gs_depth_tested(prim),
+                    alpha: self.gs_alpha,
+                    halved,
+                });
             }
         }
     }

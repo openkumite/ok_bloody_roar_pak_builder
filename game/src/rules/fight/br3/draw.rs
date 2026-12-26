@@ -26,8 +26,9 @@ pub struct Draw2d {
     pub shade: Option<[[u8; 4]; 4]>,
     /// the texture's alpha used (TCC)
     pub tex_alpha: bool,
-    /// depth (the GS's Z)
+    /// depth (the GS's Z), and whether it was tested against what is drawn (TEST's ZTST not ALWAYS)
     pub z: u32,
+    pub tested: bool,
     /// the game's primitive and alpha state: PRIM bits (0x40 = blended) and the ALPHA register
     pub prim: u32,
     pub alpha: u64,

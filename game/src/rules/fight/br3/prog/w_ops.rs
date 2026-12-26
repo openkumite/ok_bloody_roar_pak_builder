@@ -542,6 +542,14 @@ impl Machine {
         }
     }
 
+    /// The draws from the `from`th on over all before them, in the frame's order: the pause's boxes and texts are
+    /// drawn with the depth test ALWAYS (0x111e68 with 0), where the front end sorts the draws by depth.
+    pub(in super::super) fn draws_in_front(&mut self, from: usize) {
+        for d in self.draws.iter_mut().skip(from) {
+            d.z = 0xff_ffff;
+        }
+    }
+
     /// The pause state word (0x1f4058) sign-extended: what the modes give back.
     fn pause_state(&self) -> u32 {
         self.ram.ri16(PAUSE) as i32 as u32
@@ -684,6 +692,70 @@ impl Machine {
         0
     }
 
+    /// 0x147f5c: the quit confirmation (task data a0: +0 state, +4 the answer 0 yes / 1 no / 2 left with triangle,
+    /// +8 the menu that waits for it, +0xc the pad, +0x10 the item; message a1: nothing). State 0: NO chosen, the
+    /// menu held (its +2 0xf8); 1: a dark box, the title, YES or NO by the item, changed with left / right /
+    /// SELECT, taken with START / cross; 0xf0: its sound, the menu let go (0xf9), the answer into 0x1f4224, the task
+    /// removed: 0.
+    pub(crate) fn f_147f5c(&mut self, a0: u32, a1: u32) -> u32 {
+        if a1 != 0 {
+            return 0;
+        }
+        let menu = self.ram.r32(a0 + 8);
+        match self.ram.r32(a0) {
+            0 => {
+                self.ram.w32(a0 + 4, 0);
+                self.ram.w16(a0 + 0x10, 1);
+                self.ram.w32(a0, 1);
+                if menu != 0 {
+                    self.ram.w8(menu + 2, 0xf8);
+                }
+            }
+            1 => {
+                let from = self.draws.len();
+                self.f_11176c(0, 5);
+                self.f_111e68(0, 0, 0, 0);
+                let y = self.ram.ri16(0x001f_41ba) as i32 + 0x47;
+                let x = self.ram.ri16(0x001f_41b8) as i32 + 0xfa;
+                self.f_114eb8(0x00ff_ffff_0000_0000, (y as i64 as u64) << 32 | x as u32 as u64, 0x48_0000_008c, 0x4000_0000);
+                self.f_11c2d8();
+                let (on, off) = (0x8020_80ff, 0x8080_8080);
+                let (yes, no) = if self.ram.r16(a0 + 0x10) == 0 { (on, off) } else { (off, on) };
+                for (text, x, y, col) in [(0x0020_cce0, 0x125, 0x60, 0x80ff_ffff), (0x0020_cce8, 0x113, 0x76, yes), (0x0020_ccf0, 0x113, 0x76, no)] {
+                    self.f_1ae8e0(text, x, y, col, 1, 0.75, 0.75);
+                }
+                self.draws_in_front(from);
+                let pressed = self.ram.r16(self.ram.r32(a0 + 0xc) + 0xc);
+                if pressed & 0xa100 != 0 {
+                    self.f_1c5128(0x300, 0xb);
+                    self.ram.w16(a0 + 0x10, self.ram.r16(a0 + 0x10) ^ 1);
+                }
+                if pressed & 0x840 != 0 {
+                    self.ram.w32(a0 + 4, self.ram.ri16(a0 + 0x10) as i32 as u32);
+                    self.ram.w32(a0, 0xf0);
+                }
+                if pressed & 0x10 != 0 {
+                    self.ram.w32(a0 + 4, 2);
+                    self.ram.w32(a0, 0xf0);
+                }
+            }
+            st @ (0xf0 | 0xf1) => {
+                let answer = self.ram.r32(a0 + 4);
+                if st == 0xf0 {
+                    self.f_1c5128(0x300, if answer == 0 { 9 } else { 6 });
+                }
+                self.ram.w32(a0, 0xff);
+                if menu != 0 {
+                    self.ram.w8(menu + 2, 0xf9);
+                }
+                self.ram.w32(0x001f_4224, answer);
+                super::super::task::remove(&mut self.ram, a0);
+            }
+            _ => {}
+        }
+        0
+    }
+
     /// 0x1249c8: a task of priority a0 running a1 with a2 bytes of data, its block from the top of the pool
     /// (0x1236a4), linked in at the end of its bucket (before the sentinel a0 + 1 of 0x1f4e90): its data, 0 when
     /// the pool is full.
@@ -708,9 +780,9 @@ impl Machine {
     }
 
     /// 0x1b87e0: the character select started from the practice menu (a task at the pool's top, priority 0x1d,
-    /// update 0x1b881c, 4 bytes... the program writes +0 0 and +4 a0): its data.
+    /// update 0x1b881c; the program asks for 4 bytes, though it writes up to +0xf: given 0x10): its data.
     pub(crate) fn f_1b87e0(&mut self, a0: u32) -> u32 {
-        let p = self.f_1249c8(0x1d, 0x001b_881c, 4);
+        let p = self.f_1249c8(0x1d, 0x001b_881c, 0x10);
         self.ram.w32(p, 0);
         self.ram.w32(p + 4, a0);
         p
@@ -903,7 +975,9 @@ impl Machine {
                 return self.pause_state();
             }
             if self.ram.r16(self.ram.r32(s0 + 0x24) + 0xa) & 0xf == 0 {
+                let from = self.draws.len();
                 self.f_12416c(s0);
+                self.draws_in_front(from);
             }
             let pad = self.ram.r32(s0 + 0x24);
             let b = self.ram.r16(pad + 0xc);
@@ -986,6 +1060,125 @@ impl Machine {
             _ => return 1,
         };
         self.pause_call(0x001a_e8e0, [text, x, y, col, 1, 0, 0, 0], [0.75, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        0
+    }
+
+    /// A practice setting (a halfword at `at`) stepped over 0..=`hi`, wrapping, by the merged pads' left / right
+    /// repeat alone (0x12442c with 0, `hi`, 1).
+    fn practice_step(&mut self, at: u32, hi: i16) {
+        let v = self.ram.ri16(at).clamp(0, hi);
+        self.ram.w16(at, v as u16);
+        if self.ram.r16(0x001f_4d3a) & 0x9ff != 0 {
+            return;
+        }
+        let v = match self.ram.r16(0x001f_4d40) {
+            0x2000 if v == hi => 0,
+            0x2000 => v + 1,
+            0x8000 if v == 0 => hi,
+            0x8000 => v - 1,
+            _ => return,
+        };
+        self.f_1c5128(0x300, 0xb);
+        self.ram.w16(at, v as u16);
+    }
+
+    /// 0x149238: the practice menu's (0x148b48) item function: a1 1 .. 13 the cursor's item stepped (ACTION +0x24,
+    /// the recoveries +0x2c / +0x2e, COUNTER HIT +0x30, BEASTORIZE +0x32, THROW ESCAPE +0x34, GUARD +0x28, ALL
+    /// DISPLAY +0x26, KEY DISPLAY +0x2a); 0x100 the frame (a dark box, the title), 0x101 .. 0x10d the items with
+    /// their values: 3 .. 7 dim while ACTION is a computer level, KEY DISPLAY while ALL DISPLAY is off.
+    pub(crate) fn f_149238(&mut self, a0: u32, a1: u32) -> u32 {
+        const ACTIONS: u32 = 0x001f_6440;
+        const COUNTS: u32 = 0x001f_6480;
+        const GUARDS: u32 = 0x001f_6430;
+        const ON_OFF: u32 = 0x0020_cd10;
+        let a1 = a1 & 0xffff;
+        let step = match a1 {
+            2 => Some((0x24, 13)),
+            3 => Some((0x2c, 1)),
+            4 => Some((0x2e, 7)),
+            5 => Some((0x30, 1)),
+            6 => Some((0x32, 1)),
+            7 => Some((0x34, 1)),
+            8 => Some((0x28, 2)),
+            9 => Some((0x26, 1)),
+            10 => Some((0x2a, 1)),
+            _ => None,
+        };
+        if let Some((o, hi)) = step {
+            self.practice_step(a0 + o, hi);
+            return 0;
+        }
+        if a1 == 0x100 {
+            self.f_11176c(0, 5);
+            self.f_111e68(0, 0, 0, 0);
+            let y = self.ram.ri16(0x001f_41ba) as i32 + 0x40 - 0x19;
+            let x = self.ram.ri16(0x001f_41b8) as i32 + 0x7a - 0x29;
+            self.f_114eb8(0x00ff_ffff_0000_0000, (y as i64 as u64) << 32 | x as u32 as u64, 0x120_0000_01e2, 0x4000_0000);
+            self.f_11c2d8();
+            self.f_1ae8e0(0x001f_f5d0, 0x7a, 0x40, 0x80ff_ffff, 1, 0.75, 0.75);
+            return 0;
+        }
+        if !(0x101..=0x10d).contains(&a1) {
+            return !matches!(a1, 1 | 11..=13 | 0x1ff) as u32;
+        }
+        let k = a1 - 0x100;
+        let (x, y) = (0x6a, k * 0x12 + 0x48);
+        let (lit, dim) = if k == self.ram.r8(a0 + 7) as u32 { (0x8020_80ff, 0x8008_2040) } else { (0x8080_8080, 0x8020_2020) };
+        let value = |m: &Self, o: u32| m.ram.r16(a0 + o) as u32;
+        let name = |m: &Self, table: u32, v: u32| m.ram.r32(table + 4 * v);
+        let action = value(self, 0x24);
+        let col = match k {
+            3..=7 if (4..9).contains(&action) => dim,
+            10 if value(self, 0x26) == 0 => dim,
+            _ => lit,
+        };
+        let (text, dx, scale) = match k {
+            1 => (0x0020_cd78, 0, 0.75),
+            2 => (0x0020_cd80, 0, 0.75),
+            3 => (0x001f_f5e0, 0x36, 0.6),
+            4 => (0x001f_f5f0, 0x36, 0.6),
+            5 => (0x001f_f600, 0x36, 0.7),
+            6 => (0x001f_f610, 0x36, 0.7),
+            7 => (0x001f_f470, 0x36, 0.7),
+            8 => (0x0020_cd90, 0, 0.75),
+            9 => (0x001f_f620, 0, 0.75),
+            10 => (0x001f_f630, 0, 0.75),
+            11 => (0x001f_f640, 0, 0.75),
+            12 => (0x001f_f658, 0, 0.75),
+            _ => (0x0020_cda0, 0, 0.75),
+        };
+        self.f_1ae8e0(text, x + dx, y, col, 1, scale, 0.75);
+        match k {
+            2 => {
+                let t = name(self, ACTIONS, action);
+                self.f_1ae8e0(t, x + 0x6c, y, col, 1, 0.75, 0.75);
+                if action == 9 {
+                    let t = name(self, ACTIONS, 14);
+                    self.f_1ae8e0(t, x + 0x7d, y, col, 1, 0.5, 0.75);
+                }
+                self.f_1ae8e0(0x0020_cd88, x + 0x1b4, y, col, 1, 0.75, 0.75);
+            }
+            8 => {
+                self.f_1ae8e0(0x0020_cd98, x + 0x10e, y, col, 1, 0.5, 0.75);
+                let v = value(self, 0x28);
+                let t = name(self, GUARDS, v);
+                self.f_1ae8e0(t, x + 0x132, y, col, 1, if v == 1 { 0.5 } else { 0.75 }, 0.75);
+            }
+            3..=7 | 9 | 10 => {
+                let (o, table) = match k {
+                    3 => (0x2c, ON_OFF),
+                    4 => (0x2e, COUNTS),
+                    5 => (0x30, ON_OFF),
+                    6 => (0x32, ON_OFF),
+                    7 => (0x34, ON_OFF),
+                    9 => (0x26, ON_OFF),
+                    _ => (0x2a, ON_OFF),
+                };
+                let t = name(self, table, value(self, o));
+                self.f_1ae8e0(t, x + 0x10e, y, col, 1, 0.75, 0.75);
+            }
+            _ => {}
+        }
         0
     }
 
@@ -1100,7 +1293,9 @@ impl Machine {
                 return self.pause_state();
             }
             if self.ram.r16(s3 + 0xa) & 0xf == 0 {
+                let from = self.draws.len();
                 self.f_12416c(s1);
+                self.draws_in_front(from);
             }
             let b = self.ram.r16(s3 + 0xc);
             let resume = if b & 0x10 != 0 {
@@ -1222,7 +1417,9 @@ impl Machine {
                 return self.pause_state();
             }
             if self.ram.r16(a1 + 0xa) & 0xf == 0 {
+                let from = self.draws.len();
                 self.f_12416c(s0);
+                self.draws_in_front(from);
             }
             if self.ram.r16(a1 + 0xc) & 0x100 != 0 {
                 self.f_1c5128(0x300, 6);
@@ -1375,6 +1572,7 @@ impl Machine {
             tex_alpha: false,
             z: xyz.iter().map(|&v| ((v >> 32) & 0xff_ffff) as u32).max().unwrap_or(0),
             prim: prim as u32,
+            tested: self.gs_depth_tested(prim as u32),
             alpha: self.gs_alpha,
             halved: true,
         });

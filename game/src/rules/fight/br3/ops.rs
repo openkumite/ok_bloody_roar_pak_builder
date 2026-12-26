@@ -891,8 +891,9 @@ impl Machine {
                     2 => 2,
                     _ => 1,
                 };
-                self.gs_test =
+                let test =
                     (mode as u64 >> 4) & 1 | (method & 0xff) << 1 | (aref & 0xff) << 4 | (fail & 0xff) << 12 | ((mode as u64 >> 8) & 1) << 14 | ((mode as u64 >> 12) & 1) << 15 | afail << 17 | 0x10000;
+                self.gs_set_ctx(0x47, test);
                 self.drop_top(regs);
                 self.drop_top(regs);
                 next

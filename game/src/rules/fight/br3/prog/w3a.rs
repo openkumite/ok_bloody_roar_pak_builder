@@ -912,6 +912,7 @@ impl Machine {
                     tex_alpha: tex0 & (1 << 34) != 0,
                     z: k.iter().map(|&i| z(&v[i].1)).max().unwrap_or(0),
                     prim: prim as u32,
+                    tested: self.gs_depth_tested(prim as u32),
                     alpha: self.gs_alpha,
                     halved,
                 });

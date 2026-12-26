@@ -12,7 +12,10 @@ pub const PAL_CRC32: u32 = 0xe075_16f4;
 pub const PAL_DELTA: u32 = 0x80;
 pub const LIT4: u32 = 0x20bf00;
 pub const PAL_FLOAT_TAIL: std::ops::Range<usize> = 0x20c368..0x20c3ac;
-pub const PAL_STRING_BLOCK: std::ops::Range<usize> = 0x20c4c0..0x20ccd8;
+pub const PAL_STRING_BLOCK: std::ops::Range<usize> = 0x20c4c0..0x20cd10;
+/// The quit confirmation's title and the pause menu's QUIT: one string on PAL, the title's.
+pub const PAL_QUIT: std::ops::Range<usize> = 0x20cce0..0x20cce8;
+pub const PAUSE_QUIT: usize = 0x20cd08;
 
 // Slots containing addresses in the four initialized sections, in the port's address space.
 // These are explicit tables: many packed halfwords and character strings also look like pointers.
