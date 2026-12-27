@@ -1620,6 +1620,8 @@ impl Machine {
                 let k = self.f_16e44c(o, self.ram.r32(b));
                 if (k as i32) >= 0 {
                     self.f_1059f4(self.ram.r32(o + 0x10), k);
+                    // (what that send draws)
+                    self.model_draw_part(o, k);
                 }
                 next
             }

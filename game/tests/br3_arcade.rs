@@ -373,3 +373,22 @@ fn no_one_joins_a_multi_battle() {
         assert!(m.unported_calls.is_empty(), "program functions not ported: {:x?}", m.unported_calls);
     }
 }
+
+/// Arena 2's script sends its floor part by part (op 10.15): the floor's four parts, then the water over them.
+#[test]
+fn arena_2_has_its_floor() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    let mut m = Machine::new(&program, Box::new(Install(dir))).expect("the machine");
+    m.fight_start(FightChoice { fighters: [(12, 0), (1, 0)], stage: 2 });
+    frames(&mut m, 600, 0);
+    let floor = m.texset_find("STG/002/0100");
+    let parts: Vec<_> = m.draws3d.iter().filter(|d| d.set == floor).map(|d| d.part).collect();
+    assert_eq!(parts, [Some(1), Some(2), Some(3), Some(4), Some(0)]);
+}
