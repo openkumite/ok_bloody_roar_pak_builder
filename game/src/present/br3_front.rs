@@ -54,6 +54,13 @@ struct MovieView {
     texture: Option<(Ps2Texture, [u32; 2])>,
 }
 
+/// A colour of the GS's (1.0 = full): with a texture it is what the texels are multiplied by, 0x80 = 1.0; without one it
+/// is the pixel's own, 0xff = 1.0. The alpha is the blend's either way, 0x80 = 1.0.
+fn gs_colour(c: [u8; 4], textured: bool) -> [f32; 4] {
+    let one = if textured { 128.0 } else { 255.0 };
+    [c[0] as f32 / one, c[1] as f32 / one, c[2] as f32 / one, c[3] as f32 / 128.0]
+}
+
 impl FrontView {
     /// The window's 4:3 picture: its top left and its scale (window pixels per field pixel, x and y).
     fn fit(win: [f32; 2]) -> ([f32; 2], [f32; 2]) {
@@ -113,7 +120,7 @@ impl FrontView {
                     normal: t.nrm[c],
                     uv: t.uv[c],
                     color: {
-                        let mut col = t.rgba[c].map(|x| x as f32 / 128.0);
+                        let mut col = gs_colour(t.rgba[c], t.tex.is_some());
                         // the form's FIX for the texels' alpha (the GS's C = FIX: As not used)
                         if blend & 0x100 != 0 {
                             col[3] = (blend >> 16 & 0xff) as f32 / 128.0;
@@ -299,8 +306,8 @@ impl FrontView {
             };
             let uv = d.uv.map(|p| [p[0] / size[0], p[1] / size[1]]);
             let col = match d.shade {
-                Some(s) => s.map(|c| c.map(|x| x as f32 / 128.0)),
-                None => [d.rgba.map(|c| c as f32 / 128.0); 4],
+                Some(s) => s.map(|c| gs_colour(c, d.tex.is_some())),
+                None => [gs_colour(d.rgba, d.tex.is_some()); 4],
             };
             quads.push(Quad2 { xy, uv, col, tex, blend });
             depths.push(depth(d));
@@ -313,5 +320,16 @@ impl FrontView {
         let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + 240.0 * k[1]];
         let items: Vec<(&Ps2Model, &Ps2Instance)> = placed.iter().filter_map(|(key, i)| Some((&self.parts.get(key)?.as_ref()?.0, &self.instances[*i]))).collect();
         r.frame_ps2_quads(&items, &quads, &textures, Some(clip), rects, [c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gs_colour;
+
+    #[test]
+    fn an_untextured_colour_is_the_pixels_own() {
+        assert_eq!(gs_colour([128, 64, 255, 128], true), [1.0, 0.5, 255.0 / 128.0, 1.0]);
+        assert_eq!(gs_colour([255, 51, 0, 64], false), [1.0, 0.2, 0.0, 0.5]);
     }
 }
