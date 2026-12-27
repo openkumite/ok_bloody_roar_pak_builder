@@ -430,6 +430,21 @@ impl Machine {
         self.model_draw_set(set, self.ram.r32(o + 0x1c), VIEW_PROJECTION);
     }
 
+    /// The part `k` of object `o`'s model drawn this frame only (0x1059f4: part 0 when out of range, nothing when hidden),
+    /// when the 3D is on: arena 2's floor is sent so, part by part.
+    pub fn model_draw_part(&mut self, o: u32, k: u32) {
+        let set = self.ram.r32(o + 0x10);
+        if self.ram.r32(THREE_D_ON) == 0 || self.ram.r32(set + super::texsets::R_MODEL) == 0 {
+            return;
+        }
+        if let Some(d) = self.model_frame_draw(set, self.ram.r32(o + 0x1c), None, self.model_prim) {
+            let k = if (k as usize) < d.hidden.len() { k } else { 0 };
+            if d.hidden.get(k as usize) == Some(&false) {
+                self.draws3d.push(super::draw::Draw3d { part: Some(k), ..d });
+            }
+        }
+    }
+
     /// A model sent to the GS (0x105774 / 0x1038c4): the set's model with the matrices at `mats` and the view x
     /// projection at `vp` (the camera's, or 0x170880's shadow one), its parts hidden by their flags 2 / 4 left out.
     pub fn model_draw_set(&mut self, set: u32, mats: u32, vp: u32) {
