@@ -392,3 +392,39 @@ fn arena_2_has_its_floor() {
     let parts: Vec<_> = m.draws3d.iter().filter(|d| d.set == floor).map(|d| d.part).collect();
     assert_eq!(parts, [Some(1), Some(2), Some(3), Some(4), Some(0)]);
 }
+
+/// L2 takes player 1 to the next enemy and stays there: each of the three in FREE FOR ALL, the two of the other team.
+#[test]
+fn l2_switches_targets() {
+    const L2: u16 = 1;
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    for (mode, enemies) in [(MultiMode::Team2v2, 2), (MultiMode::FreeForAll, 3)] {
+        let mut m = Machine::new(&program, Box::new(Install(dir.clone()))).expect("the machine");
+        assert!(!m.multi_switches_targets());
+        m.multi_fight_start(MultiFight { mode, fighters: [Some((1, 0)), Some((9, 0)), Some((6, 1)), Some((1, 2))], human: [true, false, false, false], stage: 4 });
+        frames(&mut m, 600, 0);
+        assert!(m.multi_switches_targets());
+        let mut seen = Vec::new();
+        for _ in 0..enemies {
+            frames(&mut m, 2, L2);
+            let target = m.multi_target(0);
+            frames(&mut m, 20, 0);
+            assert_eq!(m.multi_target(0), target, "{mode:?}: the target stays");
+            seen.push(target);
+        }
+        let first = seen[0];
+        frames(&mut m, 2, L2);
+        assert_eq!(m.multi_target(0), first, "{mode:?}: round to the first");
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), enemies, "{mode:?}: every enemy once");
+        assert!(!seen.contains(&None));
+    }
+}

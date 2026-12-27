@@ -94,6 +94,8 @@ pub(super) struct Br3App {
     /// OKB_BR3PAD (`fight::br3::menu::pad_script`) and the front end's frame count
     pad_script: Vec<(u64, u16)>,
     front_frame: u64,
+    /// the touch controls have the target button
+    target_button: bool,
 }
 
 /// OKB_BR3FIGHT is positional. A missing or invalid field keeps its
@@ -188,6 +190,7 @@ pub(super) fn create(cfg: Br3Config, rate: f64) -> Br3App {
         taps: [0; 4],
         pad_script: crate::base::env::var("BR3PAD").map(|t| crate::fight::br3::menu::pad_script(&t)).unwrap_or_default(),
         front_frame: 0,
+        target_button: false,
     };
     app.start_game();
     app
@@ -413,6 +416,10 @@ impl Br3App {
             return;
         }
         m.front_frame();
+        let target = m.multi_switches_targets();
+        if std::mem::replace(&mut self.target_button, target) != target {
+            super::shell::touch_buttons(target);
+        }
         let taps = std::mem::take(&mut self.taps);
         let pads: [u16; 4] = std::array::from_fn(|k| held[k] | taps[k]);
         let scripted = crate::fight::br3::menu::pad_script_at(&self.pad_script, self.front_frame);
