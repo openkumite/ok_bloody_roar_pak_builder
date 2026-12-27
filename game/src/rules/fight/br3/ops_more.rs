@@ -2153,7 +2153,9 @@ impl Machine {
         } else if c == 1 {
             self.ram.w32(0x001f_421c, 4);
         }
-        self.f_124d98(0x800, 1);
+        if !self.multi_voice_request() {
+            self.f_124d98(0x800, 1);
+        }
         self.ram.w32(0x001f_4228, 0);
     }
 

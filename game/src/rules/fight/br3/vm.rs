@@ -796,7 +796,9 @@ impl Machine {
             0xc => {
                 let (a, b, next) = self.operand2(ctx, regs, ip);
                 let (msg, n) = (self.ram.r32(a), self.ram.ri32(b));
-                self.tasks_message_until(msg, n);
+                if msg != 0x800 || !self.multi_voice_request() {
+                    self.tasks_message_until(msg, n);
+                }
                 next
             }
             0xd => {
