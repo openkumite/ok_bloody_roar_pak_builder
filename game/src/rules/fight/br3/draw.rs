@@ -57,6 +57,9 @@ pub struct Draw3d {
     /// the GS's blend equation when the model was sent (its ALPHA register; the models' PRIM has ABE on when
     /// `prim`'s top byte bit 0 is set, 10.09)
     pub alpha: u64,
+    /// drawn only where the picture's alpha bit is not set (TEST's DATE on, DATM 0: the fighters' shadows, whose parts
+    /// so darken a pixel once)
+    pub once: bool,
     /// the lights the game's VU1 code lights the boned models with (its header packet's, 0x101150): the three
     /// directions towards the lights (the normal light matrix 0x1f4760 read back: -direction, normalised), then the
     /// three lights' colours and the ambient (the light colour matrix 0x1f47a0's rows, 1.0 = byte 255)

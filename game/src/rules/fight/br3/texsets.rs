@@ -87,6 +87,15 @@ fn buffer_width(f: u16, w: i32) -> i16 {
 }
 
 impl Machine {
+    /// The file `bytes` kept as the texture table `table`'s. A table address used again for another file gets a new
+    /// version: what was decoded from it is decoded anew.
+    pub(super) fn ti_keep(&mut self, table: u32, bytes: Vec<u8>) {
+        if self.ti_copies.get(&table).is_some_and(|b| *b != bytes) {
+            *self.ti_versions.entry(table).or_default() += 1;
+        }
+        self.ti_copies.insert(table, bytes);
+    }
+
     /// The set list with room for `capacity` sets.
     pub fn texsets_init(&mut self, capacity: u16) {
         self.ram.w16(COUNT, 0);
@@ -164,7 +173,7 @@ impl Machine {
         self.ram.wi32(rec + R_IMAGES, self.ram.r16(ti + 6) as i16 as i32);
         self.ram.wi32(rec + R_CLUTS, self.ram.r16(ti + 4) as i16 as i32);
         self.ram.w32(CURSOR, base.wrapping_add(size));
-        self.ti_copies.insert(table, bytes);
+        self.ti_keep(table, bytes);
         if flags & 4 == 0 {
             self.ram.w32(rec + R_TI, ti);
             // flag 2: the game builds the set's upload packet here; the engine uploads nothing

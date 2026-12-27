@@ -626,7 +626,7 @@ impl Machine {
         let images = self.ram.ri32(set + super::texsets::R_IMAGES);
         // the copies draw from the set's file too
         if let Some(bytes) = self.ti_copies.get(&self.ram.r32(set + super::texsets::R_TABLE)).cloned() {
-            self.ti_copies.insert(UI_IMAGES, bytes);
+            self.ti_keep(UI_IMAGES, bytes);
         }
         let table = self.ram.r32(set + super::texsets::R_TABLE);
         for i in 0..images.max(0) as u32 {

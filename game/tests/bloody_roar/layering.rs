@@ -360,6 +360,7 @@ const FILES: &[(&str, Dir)] = &[
     ("render/models.rs", Render),
     ("render/lightmapped.rs", Render),
     ("render/ps2.rs", Render),
+    ("render/gs.rs", Render),
     ("render/instances.rs", Render),
     ("render/frame.rs", Render),
     ("render/targets.rs", Render),

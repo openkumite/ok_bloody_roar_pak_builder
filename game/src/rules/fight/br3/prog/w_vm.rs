@@ -5993,10 +5993,7 @@ impl Machine {
             i += 1;
         }
         if let Some(bytes) = self.ti_copies.get(&self.ram.r32(rec + 0x2c)).cloned() {
-            if self.ti_copies.get(&0x0021_0700).is_some_and(|b| *b != bytes) {
-                self.textures_generation = self.textures_generation.wrapping_add(1);
-            }
-            self.ti_copies.insert(0x0021_0700, bytes);
+            self.ti_keep(0x0021_0700, bytes);
         }
         self.f_172488(rec);
     }
@@ -12356,10 +12353,7 @@ impl Machine {
     fn tex_keep_ti(&mut self, table: u32, ti: u32) {
         let n = self.f_123d74(0x001f_4e78, ti).min(0x0100_0000) as usize;
         let bytes = self.ram.slice(ti, n).to_vec();
-        if self.ti_copies.get(&table).is_some_and(|b| *b != bytes) {
-            self.textures_generation = self.textures_generation.wrapping_add(1);
-        }
-        self.ti_copies.insert(table, bytes);
+        self.ti_keep(table, bytes);
     }
 
     /// A stack frame of `n` bytes (16-byte aligned) for locals the program passes by address: its address (the

@@ -470,7 +470,7 @@ impl Machine {
         let hidden = (0..self.ram.r32(model + 0xc)).map(|i| self.ram.r16(parts + 0x80 * i) & 6 != 0).collect();
         let vp = m4(&self.ram, VIEW_PROJECTION);
         let lights = self.game_lights();
-        Some(super::draw::Draw3d { model, set, matrices, view_projection: vp, part, prim, hidden, alpha: self.gs_alpha, lights })
+        Some(super::draw::Draw3d { model, set, matrices, view_projection: vp, part, prim, hidden, alpha: self.gs_alpha, once: self.gs_test >> 14 & 3 == 1, lights })
     }
 
     /// The lights as the model's header packet takes them (0x101150): the normal light matrix 0x1f4760's rows 0..2

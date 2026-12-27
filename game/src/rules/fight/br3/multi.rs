@@ -289,6 +289,14 @@ impl Machine {
         self.multi_retarget();
     }
 
+    /// Whether an effect request (message 0x800) is, in a 4-fighter fight, a voice's: a side's voice speaks to 3 / 4
+    /// (0x1f421c; its start from the fighter's script, its end `a2_voice_end`) and sets no request number. No task of
+    /// a fight has these numbers but the effects of the fighters of slots 2 and 3 (slot + 1), which would run the
+    /// last request again, without its fighter.
+    pub(super) fn multi_voice_request(&self) -> bool {
+        self.multi_on() && matches!(self.ram.r32(0x001f_421c), 3 | 4)
+    }
+
     /// Op 26.01 in a 4-fighter fight, before the input stage: a human fighter's pad buttons (the pad +0xc, its
     /// held half +0xa) into its brain's buttons (+0x28's +0x14, what 0x139964 reads). The game's brain script
     /// copies pad 0 for side 0 and pad 1 for any other side; a human of slot 2 / 3 plays its own pad.

@@ -428,3 +428,41 @@ fn l2_switches_targets() {
         assert!(!seen.contains(&None));
     }
 }
+
+/// A fight in which a voice ended while the last effect request was number 0: the effects of the fighter of slot 2
+/// took it as the start of a throw of no one, the frame took seconds and the game's memory broke.
+#[test]
+fn a_voice_starts_no_throw() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    let mut s = 200u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut random = |n: u64| {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        s % n
+    };
+    let mut m = Machine::new(&program, Box::new(Install(dir))).expect("the machine");
+    for _ in 0..random(50) {
+        m.rand();
+    }
+    m.multi_fight_start(MultiFight { mode: MultiMode::FreeForAll, fighters: [Some((1, 0)), Some((9, 2)), Some((11, 2)), Some((5, 2))], human: [true, false, false, false], stage: 1 });
+    let buttons = [0x20, 0x10, 0x40, 0x80, 0x2000, 0x8000, 0x1000, 0x4000];
+    let mut held = 0;
+    for f in 0..2400 {
+        if f % 8 == 0 {
+            held = if random(3) == 0 { 0 } else { buttons[random(8) as usize] | buttons[random(8) as usize] };
+        }
+        m.pads_update([Some(held), Some(0), None, None]);
+        let start = std::time::Instant::now();
+        m.front_frame();
+        m.sound_cmds.clear();
+        assert!(start.elapsed().as_millis() < 700, "frame {f} took {:?}", start.elapsed());
+    }
+}
