@@ -83,6 +83,8 @@ pub struct Machine {
     pub unported_calls: BTreeMap<u32, u32>,
     /// the texture files' bytes by their set's texture table (`texsets`: the engine draws from them)
     pub ti_copies: BTreeMap<u32, Vec<u8>>,
+    /// how often a table's copy became another file's (`ti_keep`)
+    pub ti_versions: BTreeMap<u32, u32>,
     /// what the frame drew (`draw`), cleared at its start: its 2D and its models
     pub draws: Vec<draw::Draw2d>,
     pub draws3d: Vec<draw::Draw3d>,
@@ -222,6 +224,7 @@ impl Machine {
             unported: BTreeMap::new(),
             unported_calls: BTreeMap::new(),
             ti_copies: BTreeMap::new(),
+            ti_versions: BTreeMap::new(),
             trace: 0,
             recent: [(0, 0, 0, 0); 32],
             recent_at: 0,
