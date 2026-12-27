@@ -65,6 +65,13 @@ fn start(id: &str, args: &[String], rate: f64) -> Result<Runtime, String> {
     Ok(Runtime::Ps1(app))
 }
 
+/// The touch controls' buttons beside the diamond: the guards', and with `target` BR3's next target (its L2).
+pub(super) fn touch_buttons(target: bool) {
+    let guards = [(TouchPlace::TopLeft, "L1", PadButton::L1), (TouchPlace::BottomRight, "R1", PadButton::R1)];
+    let target = target.then_some((TouchPlace::TopRight, "TARGET", PadButton::L2));
+    kumite_sdk::touch_pad(guards.into_iter().chain(target).map(|(place, label, b)| TouchButton { place, label: label.into(), buttons: 1 << b as u16 }).collect());
+}
+
 impl kumite_sdk::Game for BloodyRoar {
     fn new() -> Self {
         if log::set_logger(&Log).is_ok() {
@@ -76,11 +83,7 @@ impl kumite_sdk::Game for BloodyRoar {
         let args = kumite_sdk::args();
         switches(&args);
         // (the guards are on the shoulder buttons)
-        kumite_sdk::touch_pad(
-            [(TouchPlace::TopLeft, "L1", PadButton::L1), (TouchPlace::BottomRight, "R1", PadButton::R1)]
-                .map(|(place, label, b)| TouchButton { place, label: label.into(), buttons: 1 << b as u16 })
-                .into(),
-        );
+        touch_buttons(false);
         let rate = f64::from(kumite_sdk::stream(&[]).rate);
         let game = start(&kumite_sdk::id(), &args, rate).map_err(|e| kumite_sdk::exit(&e)).ok();
         Self { game, samples: Vec::new() }

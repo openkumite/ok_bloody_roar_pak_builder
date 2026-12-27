@@ -762,6 +762,17 @@ impl Machine {
         true
     }
 
+    /// The slot of the fighter that slot `k`'s fights now.
+    pub fn multi_target(&self, k: usize) -> Option<usize> {
+        let t = self.ram.r32(self.multi_fighter(k) + 0x24);
+        self.multi_fighters().into_iter().find(|&(_, f)| f == t).map(|(j, _)| j)
+    }
+
+    /// Whether player 1 has targets to switch between: a 4-fighter fight it plays in (`multi_target_switch`).
+    pub fn multi_switches_targets(&self) -> bool {
+        self.screen == super::title::Screen::Fight && self.multi.as_ref().is_some_and(|m| m.human[0])
+    }
+
     /// The players' target switch (engine addition): in a 4-fighter fight a human fighter's L2 (pressed) locks
     /// onto the next live enemy in slot order after its current target, R2 the previous one; the lock holds over
     /// the nearest-enemy choice (`multi_retarget`) until that enemy is out of the round. Its pad is its slot's
@@ -794,7 +805,7 @@ impl Machine {
                 m.locked[k] = Some(t);
                 m.engaged[k] = 0;
             }
-            log::debug!("br3: multi slot {k} targets {t:#x}");
+            log::info!("br3: multi slot {k} targets slot {:?}", self.multi_target(k));
         }
     }
 }
