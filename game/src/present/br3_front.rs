@@ -243,6 +243,7 @@ impl FrontView {
         let over = *self.depths.get_or_insert_with(|| r.ps2_depths(&[]));
         // the models: each drawn part an instance with the game's matrices as its joints
         let mut placed: Vec<((u32, u32, u32), usize)> = Vec::new();
+        let mut once: Vec<u32> = Vec::new();
         for d in &m.draws3d {
             let clip = Self::clip_matrix(m, &d.view_projection, win, o, k);
             let n = m.ram.r32(d.model + 0xc);
@@ -273,6 +274,9 @@ impl FrontView {
                 game[7] = [on, crate::fight::br3::draw::LIGHT_SCALE, crate::fight::br3::draw::LIGHT_MAX / 128.0, 0.0];
                 let light = Ps2Light { ambient: 1.0, diffuse: 0.0, bright: 1.0, game, ..Ps2Light::default() };
                 r.set_ps2_instance(&self.instances[placed.len()], clip, Mat4::IDENTITY, &joints, light);
+                if d.once {
+                    once.push(placed.len() as u32);
+                }
                 placed.push((key, placed.len()));
             }
         }
@@ -315,6 +319,8 @@ impl FrontView {
         if over {
             r.ps2_depths(&depths);
         }
+        // (an engine without it darkens where a shadow's parts lie over each other)
+        r.ps2_once(&once);
         let textures: Vec<&Ps2Texture> = used.iter().filter_map(|t| self.textures.get(t)?.as_ref().map(|e| &e.0)).collect();
         let c = m.clear_colour();
         let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + 240.0 * k[1]];
