@@ -262,6 +262,21 @@ impl Machine {
         }
     }
 
+    /// Another machine at the same moment of a guest fight, which reads no more files.
+    pub fn guest_twin(&self) -> Machine {
+        struct Closed;
+        impl GameFiles for Closed {
+            fn read(&self, _: &str) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        let mut twin = Machine::with_ram(ram::Ram::default(), Box::new(Closed));
+        twin.ram = self.ram.clone();
+        (twin.external_match, twin.cpu_nodes) = (self.external_match, self.cpu_nodes);
+        (twin.cpu_entropy, twin.cpu_variety, twin.cpu_skill) = (self.cpu_entropy, self.cpu_variety, self.cpu_skill);
+        twin
+    }
+
     /// A file of the game loaded into the pool: its address, None when missing or memory is short.
     pub fn load_file(&mut self, name: &str) -> Option<u32> {
         let bytes = self.files.read(name)?;
