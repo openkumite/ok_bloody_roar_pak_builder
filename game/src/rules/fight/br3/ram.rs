@@ -4,11 +4,12 @@
 //!
 //! State: the whole of it (a snapshot of the RAM is the game's state)
 
-use super::ram_map::{DATA_SECTIONS, LIT4, PAL_CRC32, PAL_DATA_POINTERS, PAL_DELTA, PAL_FLOAT_TAIL, PAL_QUIT, PAL_STRING_BLOCK, PAUSE_QUIT, RAM_SIZE};
+use super::ram_map::{DATA_SECTIONS, LIT4, PAL_CRC32, PAL_DATA_CRC32, PAL_DATA_POINTERS, PAL_DELTA, PAL_FLOAT_TAIL, PAL_QUIT, PAL_STRING_BLOCK, PAUSE_QUIT, RAM_SIZE};
 
 /// The pages [`Ram::take_touched`] counts in.
 pub const PAGE: usize = 4096;
 
+#[derive(Clone)]
 pub struct Ram {
     pub bytes: Vec<u8>,
     /// a bit for each page written since the last [`Ram::take_touched`]
@@ -60,7 +61,7 @@ impl Ram {
         let shoff = u32_at(0x20).ok_or("short ELF")? as usize;
         let shnum = u16_at(0x30).ok_or("short ELF")? as usize;
         // Only apply the regional fixups to the verified European revision.
-        self.europe = crate::rules::base::hash::crc32(elf) == PAL_CRC32;
+        self.europe = [PAL_CRC32, PAL_DATA_CRC32].contains(&crate::rules::base::hash::crc32(elf));
         for &(addr, size) in &DATA_SECTIONS {
             let source = if self.europe { addr - PAL_DELTA } else { addr };
             let size = if self.europe && addr == LIT4 { size - 4 } else { size };

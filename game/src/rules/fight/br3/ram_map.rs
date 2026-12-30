@@ -9,6 +9,8 @@ pub const DATA_SECTIONS: [(u32, u32); 4] = [(0x001f_3980, 0x6d58), (0x001f_a700,
 // SLES-50203 uses the same data layout with an earlier base, an extra small-data string
 // and one fewer float. The port's constants refer to SLUS-20212 throughout.
 pub const PAL_CRC32: u32 = 0xe075_16f4;
+/// ... and that of the same file with its code blanked, as a pak has it.
+pub const PAL_DATA_CRC32: u32 = 0xe19e_d8d2;
 pub const PAL_DELTA: u32 = 0x80;
 pub const LIT4: u32 = 0x20bf00;
 pub const PAL_FLOAT_TAIL: std::ops::Range<usize> = 0x20c368..0x20c3ac;

@@ -712,6 +712,25 @@ impl Match {
         duel::hits::guard_fx(&mut self.fx_host(), &data.tables, guard_fx);
     }
 
+    /// A guest match's imported fighter takes the blow another one, `by`, lands in a match of its own: head on, by the
+    /// imported game's own `apply`. The damage is the host's. False: not two imported fighters.
+    pub fn guest_struck(&mut self, data: &Loaded, by: &Self, counter: bool) -> bool {
+        let (Some(res), Some(by)) = (data.br1_res(0), by.br1.as_deref()) else { return false };
+        let Some(b) = self.br1.as_deref_mut() else { return false };
+        let mut from = by.fs[0].clone();
+        let d = &b.fs[0];
+        from.f.yaw = crate::rules::fight::physics::wrap12(d.anim.yaw_base as i32 + d.anim.turn as i32 + 0x800);
+        from.f.opp_angle = 0;
+        let own = std::mem::replace(&mut b.fs[1], from);
+        let dir = hit::direction_bits(&b.fs, 1, G98);
+        let (mut rand, mut out) = (b.rand, Vec::new());
+        let mut ctx = duel::br1::ctx([res, res], &mut rand, data, (self.round.index, self.round.need), &b.walls, &mut out, None);
+        hit::apply(&mut b.fs, 1, dir, if counter { 0x99 } else { 0x80 }, [0; 3], 1, &mut ctx, G98);
+        (b.rand, b.fs[1], b.fs[0].f.queued_damage) = (rand, own, 0);
+        bridge::publish(&b.fs[0], &mut self.fighters[0]);
+        true
+    }
+
     /// After the push-apart moved the faces (`before` their roots): an imported fighter's core follows its face.
     pub(super) fn br1_follow_push(&mut self, data: &Loaded, before: [[i32; 3]; 2]) {
         for i in 0..2 {
