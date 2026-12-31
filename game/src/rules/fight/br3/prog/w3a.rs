@@ -2334,9 +2334,9 @@ impl Machine {
     /// by its sub-command: 0..3 / 23 / 24 / 37 / 38 placed (0x170454) at an inline point, a vector register, a
     /// matrix's position, the middle of two, a fighter's bone, a point through a matrix (37 the node's position
     /// read back, 0x170540); 4 / 5 their scale from the owner's +0x15c (5 also placed); 6 / 7 / 25 / 26 / 36 moved
-    /// (inline, a vector register, a random direction, a random component, along a part's axis); 8..11 drawn
-    /// (0x16eb68 / 0x170688, with the packet's flush); 12 drawn with the camera (0x105900); 13 / 14 / 15 their
-    /// texture animation (0x1059f4 / 0x105a70; 15 with the blend fix from a part's colour (0x111af0) or the
+    /// (inline, a vector register, a random direction, a random component, along a part's axis); 8..11 posed
+    /// and drawn (0x16eb68 / 0x170688, with the packet's flush); 12 the header with the camera (0x105900); 13 / 14 / 15
+    /// a part or all drawn (0x1059f4 / 0x105a70; 15 with the blend fix from a part's colour (0x111af0) or the
     /// particles as billboards (0x118688)); 16 / 17 their texture scroll (0x10743c / 0x107510); 18..21 / 35 a part's
     /// matrices set / moved / randomised; 22 hidden word set; 27..34 / 39 their rotation (+0x30 / +0x70) copied from
     /// a matrix, the camera (0x1f4550, transposed) or the identity; 40 a pointer register a node's part matrix. 0.
@@ -2488,11 +2488,15 @@ impl Machine {
                     if self.ram.r32(self.w3a_entry(s1, i)) != 0 {
                         continue;
                     }
-                    let o = self.ram.r32(self.w3a_node(s1, i).wrapping_add(0x10));
+                    // (and what those sends draw)
+                    let n = self.w3a_node(s1, i);
+                    let o = self.ram.r32(n.wrapping_add(0x10));
                     if sub == 13 {
                         self.f_1059f4(o, s2);
+                        self.model_draw_part(n, s2);
                     } else {
                         self.f_105a70(o, s2);
+                        self.model_draw_now(n);
                     }
                 }
             }
@@ -2756,11 +2760,11 @@ impl Machine {
         }
     }
 
-    /// 0x1944e0's sub-command 15: the entries whose word is the inline kind: 0 the models' texture animation
+    /// 0x1944e0's sub-command 15: the entries whose word is the inline kind: 0 the models' part drawn
     /// (0x1059f4, after the blend fix from a part's colour alpha, 0x111af0, and the flush); 2 the particles (+0xe4,
     /// 0x80 bytes each, while their count +0x1c lasts, counted when not paused) drawn as billboards (0x118688) with
     /// the 2D library's texture (0x1f4e1c from the set +0xd8), size, turn and colour slots set from each (the PRIM
-    /// bits once, 0x111738), the depth offset its +0x68 (0x1e7c38); 1 nothing. One index: its texture animation.
+    /// bits once, 0x111738), the depth offset its +0x68 (0x1e7c38); 1 nothing. One index: its part drawn.
     fn w3a_model_anim(&mut self, s1: u32, p: u32, sp: u32) {
         let s2i = self.ram.ri16(p) as i32;
         let s0 = self.ram.ri16(p + 2) as i32 as u32;
@@ -2774,8 +2778,9 @@ impl Machine {
         self.ram.w32(s1 + 0xd0, d);
         if s2i >= 0 {
             if self.ram.r32(self.w3a_entry(s1, s2i)) == 0 {
-                let o = self.ram.r32(self.w3a_node(s1, s2i).wrapping_add(0x10));
-                self.f_1059f4(o, s5);
+                let n = self.w3a_node(s1, s2i);
+                self.f_1059f4(self.ram.r32(n.wrapping_add(0x10)), s5);
+                self.model_draw_part(n, s5);
             }
             return;
         }
@@ -2795,8 +2800,9 @@ impl Machine {
                     let a2 = self.ram.rf32(c.wrapping_add(0xc)) as i32;
                     self.f_111af0(0, 5, a2 as i64 as u64);
                     self.f_11c2d8();
-                    let o = self.ram.r32(self.w3a_node(s1, i).wrapping_add(0x10));
-                    self.f_1059f4(o, s5);
+                    let n = self.w3a_node(s1, i);
+                    self.f_1059f4(self.ram.r32(n.wrapping_add(0x10)), s5);
+                    self.model_draw_part(n, s5);
                 }
                 2 => {
                     let ent = |m: &Machine| ((i as u32) << 7).wrapping_add(m.ram.r32(s1 + 0xe4));

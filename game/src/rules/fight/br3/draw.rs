@@ -64,6 +64,19 @@ pub struct Draw3d {
     /// directions towards the lights (the normal light matrix 0x1f4760 read back: -direction, normalised), then the
     /// three lights' colours and the ambient (the light colour matrix 0x1f47a0's rows, 1.0 = byte 255)
     pub lights: [[f32; 4]; 7],
+    /// how far each part's texture is moved (u, v: 0x107428)
+    pub scroll: Vec<[f32; 2]>,
+    /// the fog (`Machine::fog`), when the models' draw state has it on (10.09's third word: PRIM's FGE)
+    pub fog: Option<Fog>,
+}
+
+/// The GS's fog: its colour (1.0 = byte 255), and how much of a vertex's own colour is left at the depth w: `a` + `b` / w,
+/// in 0..1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fog {
+    pub colour: [f32; 3],
+    pub a: f32,
+    pub b: f32,
 }
 
 impl Draw3d {

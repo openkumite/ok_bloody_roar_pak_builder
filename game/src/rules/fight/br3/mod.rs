@@ -302,6 +302,7 @@ impl Machine {
         self.draws.clear();
         self.draws3d.clear();
         self.tasks_message_until(0, 0);
+        self.multi_open_walls();
     }
 
     /// The game's message to every task (its broadcast; message 0 is the frame's update).

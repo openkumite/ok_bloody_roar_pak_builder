@@ -63,7 +63,7 @@ pub struct MultiFight {
 }
 
 /// A 4-fighter fight's rules while it runs (`Machine::multi`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MultiState {
     pub mode: MultiMode,
     /// FREE FOR ALL: each slot's rounds won (2 VS 2 counts on the fighters' +0x14, the rounds lost, as the game)
@@ -88,10 +88,28 @@ pub struct MultiState {
     fx_scripts: Vec<u32>,
     /// 2 VS 2: the teams' rounds won (the round record's side flags when a round is counted), for the result
     pub(super) team_wins: [u16; 2],
+    /// the arena's scenery (`multi_open_walls`): its model, and its triangles by part (their matrix and corners)
+    scenery: Option<(u32, Scenery)>,
 }
+
+type Scenery = Vec<(u32, u16, [[f32; 3]; 3])>;
 
 /// The frames two fighters stay each other's opponents after a hit between them (a hit's reaction, a combo).
 const ENGAGED_FRAMES: u16 = 90;
+
+/// Whether a model set (its name) is an arena's scenery.
+fn is_scenery(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    name.starts_with("STG/") && name.ends_with("/0000")
+}
+
+/// Whether the triangle stands on the way from `a` to `b`.
+fn between(a: glam::Vec3, b: glam::Vec3, [p, q, r]: [glam::Vec3; 3]) -> bool {
+    let way = b - a;
+    let side = |u: glam::Vec3, v: glam::Vec3| way.dot((u - a).cross(v - a)) > 0.0;
+    let n = (q - p).cross(r - p);
+    side(p, q) == side(q, r) && side(q, r) == side(r, p) && (a - p).dot(n) * (b - p).dot(n) < 0.0
+}
 
 impl Machine {
     /// A 4-fighter fight started on the fight screen (as `fight_start`: the arcade's state when no player is in
@@ -159,6 +177,7 @@ impl Machine {
             hud_task: 0,
             fx_scripts: Vec::new(),
             team_wins: [0; 2],
+            scenery: None,
         });
         first
     }
@@ -840,6 +859,33 @@ impl Machine {
         true
     }
 
+    /// The arena's scenery (STG/..., set 0000) without the parts between the camera and a live fighter: four fighters
+    /// far apart take the camera out behind a wall, which two never do.
+    pub(super) fn multi_open_walls(&mut self) {
+        let Some(at) = self.draws3d.iter().position(|d| self.multi.is_some() && is_scenery(&self.ram.cstr(d.set + 0x4c))) else { return };
+        let mut d = self.draws3d[at].clone();
+        let kept = self.multi.as_mut().and_then(|m| m.scenery.take()).filter(|s| s.0 == d.model);
+        let scenery = kept.unwrap_or_else(|| (d.model, self.model_triangles(d.model).iter().map(|t| (t.part, t.mat[0], t.pos)).collect()));
+        // the eye: where the picture's x, y and w are all 0
+        let eye = glam::Mat4::from_cols_array_2d(&d.view_projection).inverse().z_axis;
+        let eye = eye.truncate() / eye.w;
+        // (a fighter's chest)
+        let live = self.multi_fighters().into_iter().filter(|&(_, f)| !self.multi_out(f));
+        let to: Vec<glam::Vec3> = live.map(|(_, f)| glam::Vec3::new(self.ram.rf32(f + 0x180), self.ram.rf32(f + 0x15c) - 100.0, self.ram.rf32(f + 0x188))).collect();
+        for (part, mat, pos) in &scenery.1 {
+            let hidden = d.hidden[*part as usize];
+            if !hidden {
+                let mat = glam::Mat4::from_cols_array_2d(&d.matrices[*mat as usize]);
+                let tri = pos.map(|p| mat.transform_point3(p.into()));
+                d.hidden[*part as usize] = to.iter().any(|&t| between(eye, t, tri));
+            }
+        }
+        self.draws3d[at].hidden = d.hidden;
+        if let Some(m) = &mut self.multi {
+            m.scenery = Some(scenery);
+        }
+    }
+
     /// The slot of the fighter that slot `k`'s fights now.
     pub fn multi_target(&self, k: usize) -> Option<usize> {
         let t = self.ram.r32(self.multi_fighter(k) + 0x24);
@@ -885,5 +931,19 @@ impl Machine {
             }
             log::info!("br3: multi slot {k} targets slot {:?}", self.multi_target(k));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wall_is_between_only_when_the_way_crosses_it() {
+        let wall = [[-10.0, 10.0, 0.0], [10.0, 10.0, 0.0], [0.0, -10.0, 0.0]].map(glam::Vec3::from);
+        let at = |x: f32, z: f32| glam::Vec3::new(x, 0.0, z);
+        assert!(between(at(0.0, -5.0), at(1.0, 5.0), wall) && between(at(0.0, 5.0), at(1.0, -5.0), wall));
+        assert!(!between(at(0.0, -5.0), at(0.0, -1.0), wall), "short of it");
+        assert!(!between(at(30.0, -5.0), at(30.0, 5.0), wall), "beside it");
     }
 }

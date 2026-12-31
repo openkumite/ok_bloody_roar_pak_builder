@@ -63,7 +63,18 @@ impl Machine {
         }
         let base = self.ram.r32(super::texsets::TEXTURE_BASE).wrapping_add(cursor);
         self.model_textures(m, base);
-        // flag 1: the game builds the model's GS packets here; the engine draws from the model itself
+        // flag 1: the game builds the model's GS packets here; the engine draws from the model itself, and keeps of
+        // each part's packet (+0xc) its start alone, where its texture scroll (0x107428) and its matrix's address (0x105028) are
+        if self.ram.r32(rec) & 1 != 0 {
+            let n = self.ram.r32(m + 0xc);
+            let packets = super::heap::alloc_top(&mut self.ram, 0x40 * n);
+            if packets != 0 {
+                self.ram.fill(packets, 0, 0x40 * n as usize);
+                for i in 0..n {
+                    self.ram.w32(parts + 0x80 * i + 0xc, packets + 0x40 * i);
+                }
+            }
+        }
         self.ram.w32(rec + 8 * 4, 0);
     }
 

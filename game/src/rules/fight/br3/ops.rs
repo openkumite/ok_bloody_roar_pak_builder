@@ -1620,6 +1620,7 @@ impl Machine {
                     self.f_105900(set, 0x001f_4760, 0x001f_4590);
                 } else {
                     self.f_1059ac(set, 0x001f_4760, 0x001f_4590);
+                    self.model_draw_now(self.ram.r32(a));
                 }
                 next
             }
