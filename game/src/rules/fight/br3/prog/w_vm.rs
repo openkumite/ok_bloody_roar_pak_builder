@@ -3464,37 +3464,22 @@ impl Machine {
         }
     }
 
-    /// 0x12b168: the playing record (the first's +6 not 0, else the second's when its +6 is not 0) entered in the
-    /// ranking of kind `a0` (0x12e00c): when it ranks, the name entry task (0x1b55a4, priority 0x1d, 0x1dc bytes:
-    /// +0x10 the kind, +8 -1, +0x1c the record) is made; when it does not and `a0` is 0, its rank in table 1 is
-    /// entered with the options' name (0x1f4bb0, or the default at 0x20c548 when that is empty) (0x12e1c0). Gives
-    /// the rank (-1 none). (When neither record's +6 is set the program uses its caller's s1; the second record
-    /// is taken here.)
+    /// 0x12b168: the playing record (the first's +6 not 0, else the second) entered in the ranking of kind `a0`
+    /// (0x12e00c), or when it does not rank there and `a0` is 0 in table 1 (0x12e1c0), with the options' name
+    /// (0x1f4bb0, or the default at 0x20c548 when that is empty). Gives -1, no name entry to wait for.
+    /// shortcut: no name entry screen (the program's task 0x1b55a4), when it is ported a ranked result makes it.
     pub(crate) fn f_12b168(&mut self, a0: u32) -> u32 {
         let bm = 0x1f5288u32;
         let rec = if self.ram.ri16(bm + 0x112) != 0 { bm + 0x10c } else { bm + 0x164 };
-        let rank = self.f_12e00c(rec, a0);
-        if (rank as i32) >= 0 {
-            let t = self.f_1248ac(0x1d, 0x1b55a4, 0x1dc);
-            self.ram.w32(t, 0);
-            self.ram.w32(t + 0x10, a0);
-            self.ram.w32(t + 8, 0xffff_ffff);
-            self.ram.w32(t + 0x1c, rec);
-            return rank;
-        }
-        if a0 != 0 {
-            return rank;
-        }
-        let r1 = self.f_12e00c(rec, 1);
-        if self.ram.r8(0x1f4bb0) == 0 {
-            if (r1 as i32) >= 0 {
-                self.f_12e1c0(r1, rec, 0x20c548, 1);
-                return rank;
+        let name = if self.ram.r8(0x1f4bb0) == 0 { 0x20c548 } else { 0x1f4bb0 };
+        for kind in if a0 == 0 { 0..2 } else { a0..a0 + 1 } {
+            let rank = self.f_12e00c(rec, kind);
+            if (rank as i32) >= 0 {
+                self.f_12e1c0(rank, rec, name, kind);
+                break;
             }
-        } else if (r1 as i32) >= 0 {
-            self.f_12e1c0(r1, rec, 0x1f4bb0, 1);
         }
-        rank
+        u32::MAX
     }
 
     /// 0x12b41c: a task (0x1b0410, priority 0x1e, 0x58 bytes: +0 0, +4 -1, +8 `a0`) started: the task (v0 left

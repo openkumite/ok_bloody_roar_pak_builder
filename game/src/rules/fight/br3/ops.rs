@@ -95,6 +95,16 @@ impl Machine {
 
     /// Runs the instruction if this file ports it: Some(next instruction).
     pub(super) fn exec_more(&mut self, ctx: u32, regs: u32, ip: u32, op: u8, sub: u8) -> Option<u32> {
+        let from = self.draws.len();
+        let next = self.exec_op(ctx, regs, ip, op, sub);
+        // (0x1f / 0x22: the script's own boxes and texts)
+        if matches!(op, 0x1f | 0x22) && self.in_fight_layer(ctx) {
+            self.squeeze_fight_layer(from);
+        }
+        next
+    }
+
+    fn exec_op(&mut self, ctx: u32, regs: u32, ip: u32, op: u8, sub: u8) -> Option<u32> {
         match op {
             0x08 => self.op_pointer(ctx, regs, ip, sub),
             0x05 => self.op_byte(ctx, regs, ip, sub),

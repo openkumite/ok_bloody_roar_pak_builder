@@ -74,7 +74,7 @@ struct MovieView {
     decoder: crate::formats::pss::Movie,
     /// the pictures decoded so far
     decoded: u32,
-    texture: Option<(Ps2Texture, [u32; 2])>,
+    texture: Option<Ps2Texture>,
 }
 
 /// A colour of the GS's (1.0 = full): with a texture it is what the texels are multiplied by, 0x80 = 1.0; without one it
@@ -85,11 +85,12 @@ fn gs_colour(c: [u8; 4], textured: bool) -> [f32; 4] {
 }
 
 impl FrontView {
-    /// The window's 4:3 picture: its top left and its scale (window pixels per field pixel, x and y).
+    /// The window's 4:3 picture, the game's 640 x 448 filling it as on a TV: its top left and its scale (window pixels
+    /// per field pixel, x and y).
     fn fit(win: [f32; 2]) -> ([f32; 2], [f32; 2]) {
         let k = (win[0] / 640.0).min(win[1] / 480.0);
         let (w, h) = (640.0 * k, 480.0 * k);
-        ([(win[0] - w) / 2.0, (win[1] - h) / 2.0], [w / FIELD[0], h / FIELD[1] * (224.0 / 240.0)])
+        ([(win[0] - w) / 2.0, (win[1] - h) / 2.0], [w / FIELD[0], h / FIELD[1]])
     }
 
     fn texture(&mut self, r: &mut ConsolePass, m: &Machine, t: TexRef) -> Option<usize> {
@@ -227,8 +228,8 @@ impl FrontView {
         to_window * game
     }
 
-    /// The movie's picture `index` over the window's 4:3 picture (its height the picture's: 448 or 480 lines shown
-    /// as the display's), black around; false when the window had no surface texture.
+    /// The movie's picture `index` filling the game's picture (a European movie has 512 lines, shown on the same
+    /// height), black around; false when the window had no surface texture.
     fn draw_movie(&mut self, r: &mut ConsolePass, bytes: &std::sync::Arc<[u8]>, index: u32, rects: &[Rect]) -> bool {
         if self.movie.as_ref().is_none_or(|v| !std::sync::Arc::ptr_eq(&v.bytes, bytes)) {
             self.movie =
@@ -251,18 +252,16 @@ impl FrontView {
             }
             if let Some(px) = latest {
                 let (w, h) = v.decoder.size();
-                v.texture = Some((r.ps2_texture(w, h, &px, false), [w, h]));
+                v.texture = Some(r.ps2_texture(w, h, &px, false));
             }
-            if let Some((t, [_, h])) = &v.texture {
-                // the display's 640 x 480 (240 field lines): the picture's lines two to a field line, centred
-                let lines = *h as f32 / 2.0;
-                let (x0, y0) = (o[0], o[1] + (240.0 - lines) / 2.0 * k[1]);
-                let (x1, y1) = (o[0] + 640.0 * k[0], y0 + lines * k[1]);
+            if let Some(t) = &v.texture {
+                let (x0, y0) = (o[0], o[1]);
+                let (x1, y1) = (o[0] + FIELD[0] * k[0], o[1] + FIELD[1] * k[1]);
                 quads.push(Quad2 { xy: [[x0, y0], [x1, y0], [x0, y1], [x1, y1]], uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]], col: [[1.0; 4]; 4], tex: Some(0), blend: QuadBlend::Alpha });
                 textures.push(t);
             }
         }
-        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + 240.0 * k[1]];
+        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + FIELD[1] * k[1]];
         r.frame_ps2_quads(&[], &quads, &textures, Some(clip), rects, [0.0, 0.0, 0.0])
     }
 
@@ -378,7 +377,7 @@ impl FrontView {
         r.ps2_once(&once);
         let textures: Vec<&Ps2Texture> = used.iter().filter_map(|t| self.textures.get(t)?.1.as_ref().map(|e| &e.0)).collect();
         let c = m.clear_colour();
-        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + 240.0 * k[1]];
+        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + FIELD[1] * k[1]];
         let items: Vec<(&Ps2Model, &Ps2Instance)> = placed.iter().filter_map(|(key, i)| Some((&self.parts.get(key)?.1.as_ref()?.0, &self.instances[*i]))).collect();
         r.frame_ps2_quads(&items, &quads, &textures, Some(clip), rects, [c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0])
     }

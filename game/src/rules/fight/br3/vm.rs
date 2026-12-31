@@ -69,6 +69,11 @@ impl Machine {
         self.ram.w32(t + 4, word);
         self.init_script(t, data, data, 0);
         self.multi_script_started(name, t);
+        if name == "cmn/001/0000" {
+            self.fight_layer = data;
+        } else if self.fight_layer == data {
+            self.fight_layer = 0;
+        }
         log::debug!("br3: script {name} started: task {t:#x}, VM {:#x}", t + 8);
         if std::env::var("OKB_BR3SCRIPTS").is_ok() {
             log::info!("br3: script {name} started (word {word:#x})");

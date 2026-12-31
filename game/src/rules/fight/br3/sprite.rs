@@ -12,7 +12,7 @@
 //! its countdown, +0xa0 target, +0xb0 velocity, +0xc0 centre, +0xd0 radius, +0xe0 angles, +0xf0 their steps, +0x100
 //! gravity, +0x110 bounds.
 //!
-//! Flags: 1 hidden, 2 / 4 / 8 / 0x10 / 0x40 the primitive (`draw`), 0x20 / 0x1000 text, 0x10000 animated, 0x20000
+//! Flags: 1 hidden, 2 / 4 / 8 / 0x10 / 0x40 the primitive (`draw`), 0x20 / 0x1000 text, 0x800 a fight's bars and marks, 0x10000 animated, 0x20000
 //! fading, 0x40000 rotating, 0x80000 scaling, 0x100000 moving, 0x200000 falling, 0x400000 the animation is done,
 //! 0x1000000 the bounds watched.
 //!
@@ -50,6 +50,8 @@ const GLYPHS: u32 = 0x001f_76b8;
 const FONT_WIDTHS_24: u32 = 0x001f_7768;
 const FONT_WIDTHS_32: u32 = 0x001f_79e8;
 const TEXT_COLOURS: u32 = 0x001f_7b68;
+/// (no menu's sprite has it)
+const F_FIGHT: u32 = 0x800;
 const F_ANIMATED: u32 = 0x10000;
 const F_FADE: u32 = 0x20000;
 const F_ROTATE: u32 = 0x40000;
@@ -632,8 +634,45 @@ impl Machine {
         }
     }
 
+    /// Whether the VM `ctx` runs the fight's common script (its tasks' too: they share its data).
+    pub(super) fn in_fight_layer(&self, ctx: u32) -> bool {
+        ctx != 0 && self.fight_layer != 0 && self.ram.r32(ctx + 0x20) == self.fight_layer
+    }
+
+    /// The 2D drawn since `from` moved from the fight's 480-line layout to the 448 lines shown (the menus' scripts are
+    /// laid out for 448).
+    pub(super) fn squeeze_fight_layer(&mut self, from: usize) {
+        let k = 2.0 * self.f(super::ram_map::TURN_Y_SCALE);
+        let top = self.ram.ri16(SCREEN + 6) as f32;
+        let middle = self.ram.ri16(SCREEN + 2) as f32;
+        for d in &mut self.draws[from..] {
+            // (a box over the whole screen stays one)
+            if (d.xy[1][0] - d.xy[0][0]).abs() >= 640.0 {
+                continue;
+            }
+            let top = if d.halved { (top + middle) / 2.0 } else { top };
+            let to = |y: f32| top + (y - top) * k;
+            // a turned sprite's corners have the scale already: only its centre moves
+            let mid = (d.xy[0][1] + d.xy[3][1]) / 2.0;
+            let turned = d.xy[0][1] != d.xy[1][1];
+            for p in &mut d.xy {
+                p[1] = if turned { p[1] + to(mid) - mid } else { to(p[1]) };
+            }
+        }
+    }
+
     /// A sprite's draw (module header): its primitive by its flags; hidden (flag 1) draws nothing.
     pub fn sprite_draw(&mut self, s: u32) {
+        let from = self.draws.len();
+        self.sprite_draw_plain(s);
+        // (flags 2 / 4: at a point of the 3D)
+        let flags = self.ram.r32(s + 4);
+        if flags & 6 == 0 && (flags & F_FIGHT != 0 || self.in_fight_layer(self.ram.r32(s + 8))) {
+            self.squeeze_fight_layer(from);
+        }
+    }
+
+    fn sprite_draw_plain(&mut self, s: u32) {
         let flags = self.ram.r32(s + 4);
         if flags & 1 != 0 {
             return;
