@@ -155,6 +155,8 @@ pub struct Machine {
     pub multi: Option<multi::MultiState>,
     // External singles use the same fighter tasks, with an external arena and referee.
     external_match: bool,
+    /// a demo's two computers fight (`demo`): no one is asked to join them
+    pub(crate) watched: bool,
     /// the 4-fighter modes' choices between their screens (`multi_menu`)
     pub multi_menu: multi_menu::MultiMenu,
 }
@@ -258,6 +260,7 @@ impl Machine {
             card: memcard::Card::new(Box::new(memcard::MemoryCard::default())),
             multi: None,
             external_match: false,
+            watched: false,
             multi_menu: Default::default(),
         }
     }
@@ -316,7 +319,7 @@ impl Machine {
         while node != head && guard < 100_000 {
             let next = self.ram.r32(node);
             let update = self.ram.r32(node + 8);
-            if update != 0 {
+            if update != 0 && self.multi_takes(node + 0x10, update, msg) {
                 self.update(update, node + 0x10, msg);
                 if n != 0 && n <= self.ram.ri32(ram_map::MESSAGE_TAKEN) {
                     return;

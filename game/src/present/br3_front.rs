@@ -26,6 +26,10 @@ use std::collections::HashMap;
 /// The field the game draws (the display's 224 lines of 640).
 const FIELD: [f32; 2] = [640.0, 224.0];
 
+/// In a part's blend: only its partly see-through triangles, drawn after every model's solid ones (they hide what is
+/// drawn behind them later: a hole in the picture).
+const VEIL: u32 = 0x200;
+
 /// A model's part on the GPU: (model, part, blend, its set's texture table).
 type PartKey = (u32, u32, u32, u32);
 
@@ -49,7 +53,7 @@ pub struct FrontView {
     /// the machine's `textures_generation` the cache holds
     generation: u32,
     /// the models' parts on the GPU, made once (None: nothing to draw), by model, part, blend (the low byte 0 opaque or, where its texels say so, see-through, 1 added, 2 blended, 3 taken
-    /// away; 0x100 with FIX << 16 when the alpha is the form's FIX) and texture table,
+    /// away; `VEIL`; 0x100 with FIX << 16 when the alpha is the form's FIX) and texture table,
     /// with the game's matrices the part's palette takes, in its joints' order (a part's own palette: a model can have
     /// more matrices than the GPU's palette holds, `MAX_PALETTE`)
     parts: HashMap<PartKey, (PartOf, Option<(Ps2Model, Vec<u32>)>)>,
@@ -114,6 +118,7 @@ impl FrontView {
             parts
         });
         let tris = parts.get(part as usize).filter(|t| !t.is_empty())?;
+        let veiled = blend & VEIL != 0;
         let mut images: Vec<Image> = Vec::new();
         let mut image_of: HashMap<u32, Option<usize>> = HashMap::new();
         let mut by_image: HashMap<Option<usize>, Vec<u32>> = HashMap::new();
@@ -189,12 +194,17 @@ impl FrontView {
                 3 => Blend::Sub,
                 _ => Blend::Alpha,
             };
-            draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: key, blend, nearest: false, unlit: true });
-            indices.extend_from_slice(ix);
+            if !veiled {
+                draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: key, blend, nearest: false, unlit: true });
+                indices.extend_from_slice(ix);
+            }
         }
-        for (image, ix) in &veils {
+        for (image, ix) in veils.iter().filter(|_| veiled) {
             draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: *image, blend: Blend::Over, nearest: false, unlit: true });
             indices.extend_from_slice(ix);
+        }
+        if draws.is_empty() {
+            return None;
         }
         if palette.len() > MAX_PALETTE {
             log::warn!("br3: model {model:#x} part {part}: {} matrices, past the GPU's palette", palette.len());
@@ -276,7 +286,11 @@ impl FrontView {
         let mut placed: Vec<(PartKey, usize)> = Vec::new();
         let mut decoded = Decoded::default();
         let mut once: Vec<u32> = Vec::new();
-        for d in &m.draws3d {
+        let mut passes: Vec<(&crate::fight::br3::draw::Draw3d, u32)> = m.draws3d.iter().map(|d| (d, 0)).collect();
+        if over {
+            passes.extend(m.draws3d.iter().filter(|d| d.gs_blend() == crate::fight::br3::draw::GsBlend::Opaque).map(|d| (d, VEIL)));
+        }
+        for (d, veil) in passes {
             let clip = Self::clip_matrix(m, &d.view_projection, win, o, k);
             let n = m.ram.r32(d.model + 0xc);
             let table = m.ram.r32(d.set + 0x2c);
@@ -293,7 +307,7 @@ impl FrontView {
                     GsBlend::Sub(f) => (3, f),
                 };
                 // (FIX with the instance: a fade changes it each frame, and the part stays)
-                let blend = kind | fix.map_or(0, |f| 0x100 | if fixed { 0x80 << 16 } else { (f as u32) << 16 });
+                let blend = kind | veil | fix.map_or(0, |f| 0x100 | if fixed { 0x80 << 16 } else { (f as u32) << 16 });
                 let key = (d.model, part, blend, table);
                 if self.parts.get(&key).is_none_or(|p| p.0 != of) {
                     let made = Self::part_mesh(m, &mut decoded, key, d.set, over).map(|(b, pal)| (r.upload_ps2(&b), pal));

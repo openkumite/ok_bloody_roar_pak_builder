@@ -12,6 +12,9 @@ Every `OKB_` variable is also read under the name earlier builds used, `BR2_…`
 The browser build reads no environment (`DebugEnv::read` is all off on wasm32); its switches are the URL parameters
 below. Set `OKB_SAVE_DIR` to a scratch directory for any test run, so the player's save is never touched.
 
+`OKB_BR3DEMO` (`app/br3.rs`): a demo's text (`fight/br3/demo.rs`) with `;` between its lines, e.g.
+`openkumite br3.pak "OKB_BR3DEMO=start fight 12,1 6;cpu 0 255;cpu 1 255;frames 6000"`: two computers fight in arena 6.
+
 ## Script syntax
 
 `OKB_SCRIPT` .. `OKB_SCRIPT4`, `OKB_FESCRIPT` .. `OKB_FESCRIPT4`, `OKB_UISCRIPT`, `OKB_NETSCRIPT`, and the `sim` /

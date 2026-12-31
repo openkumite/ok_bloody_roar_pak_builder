@@ -11,6 +11,8 @@
 //!   the stage's walls by pairs of fighters facing each other (0x13cde0) or alone; then each fighter's opponent the
 //!   nearest live enemy (0x137534, and the fighter script's own copy of it, its VM's word 0xf);
 //! - a human of slot 2 / 3 plays its own pad (the game's brain script gives any side but 0 pad 1);
+//! - the throws are settled for each fighter, also when several have the same opponent (`multi_throws`);
+//! - an effect request to a fighter's effects goes to them alone, not to the arena's script (`multi_takes`);
 //! - an effect asking for more copies of a model set than are free is not made (`ops_more::fx_collect`: the common
 //!   sets are sized for two fighters' effects; the effect's script would address copies it did not get);
 //! - the rounds (op 25's 0x12fd00 / 0x130944 / 0x130e30 / 0x130788): a fighter knocked out (flag 0x10, or its
@@ -82,6 +84,8 @@ pub struct MultiState {
     /// task drawing the rest (0 none yet)
     pub(super) hud_gauges: Vec<(u32, u32)>,
     pub(super) hud_task: u32,
+    /// the fighters' effect scripts' tasks (`multi_takes`)
+    fx_scripts: Vec<u32>,
     /// 2 VS 2: the teams' rounds won (the round record's side flags when a round is counted), for the result
     pub(super) team_wins: [u16; 2],
 }
@@ -153,6 +157,7 @@ impl Machine {
             fighters: mf.fighters,
             hud_gauges: Vec::new(),
             hud_task: 0,
+            fx_scripts: Vec::new(),
             team_wins: [0; 2],
         });
         first
@@ -236,11 +241,17 @@ impl Machine {
         for &(_, f) in &fs {
             self.f_13a5f4(f);
         }
+        // a throw's or a drive's two take no hits from others: its holder knocked away would leave the held one in the
+        // hold's motion until the round's end
+        let held: Vec<bool> = fs.iter().map(|&(_, f)| self.multi_holds(f)).collect();
         let mut targets = targets;
         for i in 0..fs.len() {
             for j in i + 1..fs.len() {
                 let ((ka, a), (kb, b)) = (fs[i], fs[j]);
                 if !self.multi_enemies(ka, kb) || self.multi_out(a) || self.multi_out(b) {
+                    continue;
+                }
+                if (held[i] && targets[i] != b) || (held[j] && targets[j] != a) {
                     continue;
                 }
                 self.multi_pair_targets(a, b);
@@ -289,12 +300,67 @@ impl Machine {
         self.multi_retarget();
     }
 
+    /// Whether the fighter holds another or is held (+0x128 0x40000000 / 0x100000): a throw or a drive.
+    fn multi_holds(&self, f: u32) -> bool {
+        self.ram.r32(f + 0x128) & 0x4010_0000 != 0
+    }
+
+    /// The throws of the fighter `f` settled in a 4-fighter fight. The game's step (0x139438) is a pair's and marks both
+    /// done: of several fighters with one opponent only the first would be served, the others' throws never. So a fighter
+    /// whose opponent has another one is settled alone (the opponent's own throw is hidden, it is not at `f`), and
+    /// misses (+0x13c 0x600000) an opponent already in a hold.
+    pub(super) fn multi_throws(&mut self, f: u32) {
+        let t = self.ram.r32(f + 0x24);
+        if t == 0 || self.ram.r32(t + 0x24) == f {
+            self.f_139438(f);
+            return;
+        }
+        if self.ram.r32(f) & 0x200 != 0 || self.multi_holds(f) {
+            return;
+        }
+        let (command, mark) = (self.ram.r32(t + 0x7d8), self.ram.r32(t) & 0x200);
+        if self.multi_holds(t) || self.ram.r32(t + 0x13c) & 0xc0_0000 != 0 {
+            if self.ram.r32(f + 0x7d8) & 0x8000 != 0 {
+                self.ram.w32(f + 0x7d8, 0);
+                self.ram.w32(f + 0x13c, self.ram.r32(f + 0x13c) | 0x60_0000);
+            }
+            return;
+        }
+        self.ram.w32(t + 0x7d8, 0);
+        self.ram.w32(t, self.ram.r32(t) & !0x200);
+        self.f_139438(f);
+        self.ram.w32(t + 0x7d8, command);
+        self.ram.w32(t, self.ram.r32(t) & !0x200 | mark);
+        if self.ram.r32(t + 0x13c) & 0x80_0000 != 0 {
+            self.multi_set_target(t, f);
+        }
+    }
+
     /// Whether an effect request (message 0x800) is, in a 4-fighter fight, a voice's: a side's voice speaks to 3 / 4
     /// (0x1f421c; its start from the fighter's script, its end `a2_voice_end`) and sets no request number. No task of
     /// a fight has these numbers but the effects of the fighters of slots 2 and 3 (slot + 1), which would run the
     /// last request again, without its fighter.
     pub(super) fn multi_voice_request(&self) -> bool {
         self.multi_on() && matches!(self.ram.r32(0x001f_421c), 3 | 4)
+    }
+
+    /// The script `name` started as the task `t`: kept when it is a fighter's effects' (`chr/<fighter>/1000`).
+    pub(super) fn multi_script_started(&mut self, name: &str, t: u32) {
+        let name = name.to_ascii_lowercase();
+        if let Some(m) = self.multi.as_mut()
+            && name.starts_with("chr/")
+            && !name.starts_with("chr/cmn/")
+            && name.ends_with("/1000")
+        {
+            m.fx_scripts.push(t);
+        }
+    }
+
+    /// Whether the task `t` (its update function `update`) is given the message `msg`: in a 4-fighter fight an effect
+    /// request to 3 / 4 is slot 2's or 3's, but the arenas' scripts listen to these numbers too (the two sides'
+    /// voices) and would take it: a drive's thrown ball was never made, and its pair waited for it.
+    pub(super) fn multi_takes(&self, t: u32, update: u32, msg: u32) -> bool {
+        msg != 0x800 || update != super::ram_map::UPDATE_SCRIPT || !self.multi_voice_request() || self.multi.as_ref().is_some_and(|m| m.fx_scripts.contains(&t))
     }
 
     /// Op 26.01 in a 4-fighter fight, before the input stage: a human fighter's pad buttons (the pad +0xc, its
@@ -357,6 +423,10 @@ impl Machine {
         self.multi_target_switch();
         let fs = self.multi_fighters();
         for &(k, f) in &fs {
+            // (a hold reads its other fighter through the opponent)
+            if self.multi_holds(f) {
+                continue;
+            }
             // a target its player chose: kept while it is in the round (the lock let go when it is out)
             let locked = self.multi.as_ref().and_then(|m| m.locked[k]);
             if let Some(t) = locked {

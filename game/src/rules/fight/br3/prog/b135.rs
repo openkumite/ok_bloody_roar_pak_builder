@@ -893,7 +893,11 @@ impl Machine {
     pub(crate) fn f_136ee8(&mut self, a0: u32) {
         let s0 = a0;
         let s2 = self.ram.r32(s0 + 0x12c);
-        self.f_139438(s0);
+        if self.multi_on() {
+            self.multi_throws(s0);
+        } else {
+            self.f_139438(s0);
+        }
         let s1 = self.f_13d86c(s0);
         self.f_137b7c(s0);
         self.f_1312ec(s0);
