@@ -272,7 +272,7 @@ impl Machine {
 
         // the background's four quarters and the cursor
         let z = rf(self, 0x0020_c2e8);
-        for (x, y, slot) in [(320.0, 104.0, 0x18u32), (480.0, 104.0, 0x1c), (320.0, 344.0, 0x20), (480.0, 344.0, 0x24)] {
+        for (x, y, slot) in [(160.0, 104.0, 0x18u32), (480.0, 104.0, 0x1c), (160.0, 344.0, 0x20), (480.0, 344.0, 0x24)] {
             self.m2_pos(x, y, z);
             self.m2_scale(1.0, 1.0);
             let t = self.m2_sprite(a0, 0x001f_7ff0, POS);

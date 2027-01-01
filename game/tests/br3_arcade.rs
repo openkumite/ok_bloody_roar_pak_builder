@@ -466,3 +466,41 @@ fn a_voice_starts_no_throw() {
         assert!(start.elapsed().as_millis() < 700, "frame {f} took {:?}", start.elapsed());
     }
 }
+
+/// 4-fighter fights where a hold once stood still: a drive of slot 2 whose thrown ball the arena's script took (the
+/// first), a drive's holder hit by a third fighter (the second), a lunging grab (0x112) of slot 3 whose opponent another
+/// fighter had too (the third). No hold lasts longer than in a fight of two (450 frames), no grab 200.
+#[test]
+fn a_hold_among_four_fighters_ends() {
+    if cfg!(debug_assertions) {
+        eprintln!("br3_arcade: skipped in a debug build (cargo test --release)");
+        return;
+    }
+    let Some(dir) = install() else {
+        eprintln!("br3_arcade: no BR3 install (BR3_EXPORT or crates/okb3_export): skipped");
+        return;
+    };
+    let program = bloody_roar_pak::rules::assets::br3::read_program(&dir).expect("the program");
+    for demo in [
+        "start multi team 2,9,11,13 7\nseed 6\nvariety 2\nframes 6400",
+        "start multi ffa 11,12,4,7 1\nseed 22\nvariety 2\nframes 3600",
+        "start multi ffa 1,11,12,2 6\nseed 117\nvariety 2\nframes 9400",
+    ] {
+        let mut m = Machine::new(&program, Box::new(Install(dir.clone()))).expect("the machine");
+        let mut run = DemoRun::start(Demo::parse(demo).expect("a valid demo"), &mut m);
+        let (mut held, mut grabs, mut holds) = ([0; 4], [0; 4], 0);
+        while run.running() {
+            run.step(&mut m);
+            m.sound_cmds.clear();
+            for (k, held) in held.iter_mut().enumerate() {
+                let f = m.ram.r32(0x1f_54f8 + 4 * k as u32);
+                *held = if f != 0 && m.ram.r32(f + 0x128) & 0x4010_0000 != 0 { *held + 1 } else { 0 };
+                holds += (*held == 1) as u32;
+                assert!(*held < 460, "slot {k} held for {held} frames at {} in {demo:?}", run.frame);
+                grabs[k] = if f != 0 && m.ram.r32(f + 0x220) == 0x112 { grabs[k] + 1 } else { 0 };
+                assert!(grabs[k] < 200, "slot {k} grabs for {} frames at {} in {demo:?}", grabs[k], run.frame);
+            }
+        }
+        assert!(holds > 4, "holds seen in {demo:?}: {holds}");
+    }
+}

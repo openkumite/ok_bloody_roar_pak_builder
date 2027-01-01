@@ -252,11 +252,13 @@ impl Machine {
         let pack = |m: &Self, lo: u32, hi: u32| (m.ram.r32(G + hi) as u64) << 32 | m.ram.r32(G + lo) as u64;
         let (p0, p1, p2) = (pack(self, 0x78, 0x7c), pack(self, 8, 0xc), pack(self, 0x80, 0x84));
         let colour = self.ram.r32(s0 + 0x58);
+        let from = self.draws.len();
         if self.ram.r32(s0) & 1 != 0 {
             self.f_1156c0(p0, p1, p2, colour);
         } else {
             self.f_115ce8(p0, p1, p2, colour);
         }
+        self.squeeze_fight_layer(from);
         if self.ram.ri16(0x001f_4058) != 0 {
             return;
         }

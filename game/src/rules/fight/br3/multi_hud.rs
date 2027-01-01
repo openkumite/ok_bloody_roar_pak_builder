@@ -340,6 +340,8 @@ impl Machine {
         let sx = self.ram.ri16(SCREEN_OFFSET) as i32;
         let sy = self.ram.ri16(SCREEN_OFFSET + 2) as i32;
         let (w, h) = ((uvwh[2] as f32 * scale).round() as i32, (uvwh[3] as f32 * scale).round() as i32);
+        let from = self.draws.len();
         self.prim_scaled_uv(0, x.round() as i32 + sx, y.round() as i32 + sy, 0xff_ffff, w, h, rgba.to_le_bytes(), tex, uvwh);
+        self.squeeze_fight_layer(from);
     }
 }

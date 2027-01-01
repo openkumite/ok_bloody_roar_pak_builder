@@ -1605,6 +1605,7 @@ impl Machine {
         self.f_12d30c();
         // (engine: the secrets kept open over a save's own, `secrets`)
         self.secrets_apply();
+        self.records_defaults();
     }
 
     // ---- libmc, the platform's card (`memcard::Card`) answering its calls

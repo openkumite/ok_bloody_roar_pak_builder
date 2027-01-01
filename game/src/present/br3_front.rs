@@ -26,6 +26,10 @@ use std::collections::HashMap;
 /// The field the game draws (the display's 224 lines of 640).
 const FIELD: [f32; 2] = [640.0, 224.0];
 
+/// In a part's blend: only its partly see-through triangles, drawn after every model's solid ones (they hide what is
+/// drawn behind them later: a hole in the picture).
+const VEIL: u32 = 0x200;
+
 /// A model's part on the GPU: (model, part, blend, its set's texture table).
 type PartKey = (u32, u32, u32, u32);
 
@@ -44,12 +48,12 @@ struct Decoded {
 
 #[derive(Default)]
 pub struct FrontView {
-    /// with the version of its table (`Machine::ti_versions`)
-    textures: HashMap<TexRef, (u32, Option<(Ps2Texture, [f32; 2])>)>,
+    /// (with its own alpha or solid) with the version of its table (`Machine::ti_versions`)
+    textures: HashMap<(TexRef, bool), (u32, Option<(Ps2Texture, [f32; 2])>)>,
     /// the machine's `textures_generation` the cache holds
     generation: u32,
     /// the models' parts on the GPU, made once (None: nothing to draw), by model, part, blend (the low byte 0 opaque or, where its texels say so, see-through, 1 added, 2 blended, 3 taken
-    /// away; 0x100 with FIX << 16 when the alpha is the form's FIX) and texture table,
+    /// away; `VEIL`; 0x100 with FIX << 16 when the alpha is the form's FIX) and texture table,
     /// with the game's matrices the part's palette takes, in its joints' order (a part's own palette: a model can have
     /// more matrices than the GPU's palette holds, `MAX_PALETTE`)
     parts: HashMap<PartKey, (PartOf, Option<(Ps2Model, Vec<u32>)>)>,
@@ -70,7 +74,7 @@ struct MovieView {
     decoder: crate::formats::pss::Movie,
     /// the pictures decoded so far
     decoded: u32,
-    texture: Option<(Ps2Texture, [u32; 2])>,
+    texture: Option<Ps2Texture>,
 }
 
 /// A colour of the GS's (1.0 = full): with a texture it is what the texels are multiplied by, 0x80 = 1.0; without one it
@@ -80,22 +84,34 @@ fn gs_colour(c: [u8; 4], textured: bool) -> [f32; 4] {
     [c[0] as f32 / one, c[1] as f32 / one, c[2] as f32 / one, c[3] as f32 / 128.0]
 }
 
+/// A texture whose own alpha does not count (the GS's TCC off): its black texels, 0 in it, are no holes.
+fn solid(rgba: &mut [u8]) {
+    rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+}
+
 impl FrontView {
-    /// The window's 4:3 picture: its top left and its scale (window pixels per field pixel, x and y).
+    /// The window's 4:3 picture, the game's 640 x 448 filling it as on a TV: its top left and its scale (window pixels
+    /// per field pixel, x and y).
     fn fit(win: [f32; 2]) -> ([f32; 2], [f32; 2]) {
         let k = (win[0] / 640.0).min(win[1] / 480.0);
         let (w, h) = (640.0 * k, 480.0 * k);
-        ([(win[0] - w) / 2.0, (win[1] - h) / 2.0], [w / FIELD[0], h / FIELD[1] * (224.0 / 240.0)])
+        ([(win[0] - w) / 2.0, (win[1] - h) / 2.0], [w / FIELD[0], h / FIELD[1]])
     }
 
-    fn texture(&mut self, r: &mut ConsolePass, m: &Machine, t: TexRef) -> Option<usize> {
+    /// The quads' texture `t`, `opaque` where its own alpha does not count (the blend's FIX, or TCC off).
+    fn texture(&mut self, r: &mut ConsolePass, m: &Machine, (t, opaque): (TexRef, bool)) -> Option<usize> {
         let version = m.ti_versions.get(&t.table).copied().unwrap_or(0);
-        if self.textures.get(&t).is_none_or(|e| e.0 != version) {
+        if self.textures.get(&(t, opaque)).is_none_or(|e| e.0 != version) {
             let made = m.ti_copies.get(&t.table).and_then(|bytes| br3_ti::decode(bytes, t.image as usize));
-            let made = made.map(|im| (r.ps2_texture(im.width, im.height, &im.rgba, false), [im.width as f32, im.height as f32]));
-            self.textures.insert(t, (version, made));
+            let made = made.map(|mut im| {
+                if opaque {
+                    solid(&mut im.rgba);
+                }
+                (r.ps2_texture(im.width, im.height, &im.rgba, false), [im.width as f32, im.height as f32])
+            });
+            self.textures.insert((t, opaque), (version, made));
         }
-        self.textures.get(&t)?.1.as_ref().map(|_| 0)
+        self.textures.get(&(t, opaque))?.1.as_ref().map(|_| 0)
     }
 
     /// A model's part as a mesh: its triangles (from the RAM) with their textures decoded, a joint per vertex (the
@@ -114,8 +130,9 @@ impl FrontView {
             parts
         });
         let tris = parts.get(part as usize).filter(|t| !t.is_empty())?;
+        let veiled = blend & VEIL != 0;
         let mut images: Vec<Image> = Vec::new();
-        let mut image_of: HashMap<u32, Option<usize>> = HashMap::new();
+        let mut image_of: HashMap<(u32, bool), Option<usize>> = HashMap::new();
         let mut by_image: HashMap<Option<usize>, Vec<u32>> = HashMap::new();
         // the triangles partly see-through, by runs of one image: drawn after the others, in the game's order
         let mut veils: Vec<(Option<usize>, Vec<u32>)> = Vec::new();
@@ -133,13 +150,17 @@ impl FrontView {
             }
         };
         for t in tris {
-            let img = t.tex.and_then(|(tbp, _)| m.set_image_at(set, tbp)).and_then(|i| {
-                *image_of.entry(i).or_insert_with(|| {
+            let img = t.tex.and_then(|(tbp, alpha)| Some((m.set_image_at(set, tbp)?, alpha))).and_then(|(i, alpha)| {
+                *image_of.entry((i, alpha)).or_insert_with(|| {
                     let im = decoded.images.entry((table, i)).or_insert_with(|| {
                         let im = br3_ti::decode(m.ti_copies.get(&table)?, i as usize)?;
                         Some(Image { name: String::new(), width: im.width, height: im.height, rgba: im.rgba })
                     });
-                    images.push(im.clone()?);
+                    let mut im = im.clone()?;
+                    if !alpha {
+                        solid(&mut im.rgba);
+                    }
+                    images.push(im);
                     Some(images.len() - 1)
                 })
             });
@@ -189,12 +210,17 @@ impl FrontView {
                 3 => Blend::Sub,
                 _ => Blend::Alpha,
             };
-            draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: key, blend, nearest: false, unlit: true });
-            indices.extend_from_slice(ix);
+            if !veiled {
+                draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: key, blend, nearest: false, unlit: true });
+                indices.extend_from_slice(ix);
+            }
         }
-        for (image, ix) in &veils {
+        for (image, ix) in veils.iter().filter(|_| veiled) {
             draws.push(Draw { first: indices.len() as u32, count: ix.len() as u32, image: *image, blend: Blend::Over, nearest: false, unlit: true });
             indices.extend_from_slice(ix);
+        }
+        if draws.is_empty() {
+            return None;
         }
         if palette.len() > MAX_PALETTE {
             log::warn!("br3: model {model:#x} part {part}: {} matrices, past the GPU's palette", palette.len());
@@ -217,8 +243,8 @@ impl FrontView {
         to_window * game
     }
 
-    /// The movie's picture `index` over the window's 4:3 picture (its height the picture's: 448 or 480 lines shown
-    /// as the display's), black around; false when the window had no surface texture.
+    /// The movie's picture `index` filling the game's picture (a European movie has 512 lines, shown on the same
+    /// height), black around; false when the window had no surface texture.
     fn draw_movie(&mut self, r: &mut ConsolePass, bytes: &std::sync::Arc<[u8]>, index: u32, rects: &[Rect]) -> bool {
         if self.movie.as_ref().is_none_or(|v| !std::sync::Arc::ptr_eq(&v.bytes, bytes)) {
             self.movie =
@@ -241,18 +267,16 @@ impl FrontView {
             }
             if let Some(px) = latest {
                 let (w, h) = v.decoder.size();
-                v.texture = Some((r.ps2_texture(w, h, &px, false), [w, h]));
+                v.texture = Some(r.ps2_texture(w, h, &px, false));
             }
-            if let Some((t, [_, h])) = &v.texture {
-                // the display's 640 x 480 (240 field lines): the picture's lines two to a field line, centred
-                let lines = *h as f32 / 2.0;
-                let (x0, y0) = (o[0], o[1] + (240.0 - lines) / 2.0 * k[1]);
-                let (x1, y1) = (o[0] + 640.0 * k[0], y0 + lines * k[1]);
+            if let Some(t) = &v.texture {
+                let (x0, y0) = (o[0], o[1]);
+                let (x1, y1) = (o[0] + FIELD[0] * k[0], o[1] + FIELD[1] * k[1]);
                 quads.push(Quad2 { xy: [[x0, y0], [x1, y0], [x0, y1], [x1, y1]], uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]], col: [[1.0; 4]; 4], tex: Some(0), blend: QuadBlend::Alpha });
                 textures.push(t);
             }
         }
-        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + 240.0 * k[1]];
+        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + FIELD[1] * k[1]];
         r.frame_ps2_quads(&[], &quads, &textures, Some(clip), rects, [0.0, 0.0, 0.0])
     }
 
@@ -276,7 +300,11 @@ impl FrontView {
         let mut placed: Vec<(PartKey, usize)> = Vec::new();
         let mut decoded = Decoded::default();
         let mut once: Vec<u32> = Vec::new();
-        for d in &m.draws3d {
+        let mut passes: Vec<(&crate::fight::br3::draw::Draw3d, u32)> = m.draws3d.iter().map(|d| (d, 0)).collect();
+        if over {
+            passes.extend(m.draws3d.iter().filter(|d| d.gs_blend() == crate::fight::br3::draw::GsBlend::Opaque).map(|d| (d, VEIL)));
+        }
+        for (d, veil) in passes {
             let clip = Self::clip_matrix(m, &d.view_projection, win, o, k);
             let n = m.ram.r32(d.model + 0xc);
             let table = m.ram.r32(d.set + 0x2c);
@@ -293,7 +321,7 @@ impl FrontView {
                     GsBlend::Sub(f) => (3, f),
                 };
                 // (FIX with the instance: a fade changes it each frame, and the part stays)
-                let blend = kind | fix.map_or(0, |f| 0x100 | if fixed { 0x80 << 16 } else { (f as u32) << 16 });
+                let blend = kind | veil | fix.map_or(0, |f| 0x100 | if fixed { 0x80 << 16 } else { (f as u32) << 16 });
                 let key = (d.model, part, blend, table);
                 if self.parts.get(&key).is_none_or(|p| p.0 != of) {
                     let made = Self::part_mesh(m, &mut decoded, key, d.set, over).map(|(b, pal)| (r.upload_ps2(&b), pal));
@@ -313,7 +341,14 @@ impl FrontView {
                 if let Some(f) = fix.filter(|_| fixed) {
                     game[7][3] = (f as f32 / 128.0).max(1e-6);
                 }
-                let light = Ps2Light { ambient: 1.0, diffuse: 0.0, bright: 1.0, game, ..Ps2Light::default() };
+                let mut light = Ps2Light { ambient: 1.0, diffuse: 0.0, bright: 1.0, game, ..Ps2Light::default() };
+                if on > 0.0 {
+                    // (an engine without fog and scroll takes the 2 as the lights' 1)
+                    light.game[7][0] = 2.0;
+                    let f = d.fog.unwrap_or(crate::fight::br3::draw::Fog { colour: [0.0; 3], a: 1.0, b: 0.0 });
+                    (light.dir, light.ambient, light.diffuse) = (f.colour.into(), f.a, f.b);
+                    [light.game[0][3], light.game[1][3]] = d.scroll.get(part as usize).copied().unwrap_or_default();
+                }
                 r.set_ps2_instance(&self.instances[placed.len()], clip, Mat4::IDENTITY, &joints, light);
                 if d.once {
                     once.push(placed.len() as u32);
@@ -321,7 +356,7 @@ impl FrontView {
                 placed.push((key, placed.len()));
             }
         }
-        let mut used: Vec<TexRef> = Vec::new();
+        let mut used: Vec<(TexRef, bool)> = Vec::new();
         let mut quads = Vec::with_capacity(m.draws.len());
         // the GS's depth test (greater or equal wins): back to front among themselves, equal depths in the frame's order;
         // against the models by the engine, with their depths in the models' clip space
@@ -331,7 +366,15 @@ impl FrontView {
         let mut order: Vec<&crate::fight::br3::draw::Draw2d> = m.draws.iter().collect();
         order.sort_by_key(|d| d.z);
         for d in order {
-            let tex = d.tex.and_then(|t| {
+            use crate::fight::br3::draw::{gs_blend, GsBlend};
+            let (blend, fix) = match gs_blend(d.prim & 0x40 != 0, d.alpha) {
+                GsBlend::Add(f) => (QuadBlend::Add, f),
+                GsBlend::Sub(f) if over => (QuadBlend::Sub, f),
+                GsBlend::Alpha(f) | GsBlend::Sub(f) => (QuadBlend::Alpha, f),
+                GsBlend::Opaque => (QuadBlend::Alpha, None),
+            };
+            let picture = d.tex.map(|t| (t, fix.is_some() || !d.tex_alpha));
+            let tex = picture.and_then(|t| {
                 self.texture(r, m, t)?;
                 let i = used.iter().position(|u| *u == t).unwrap_or_else(|| {
                     used.push(t);
@@ -339,21 +382,17 @@ impl FrontView {
                 });
                 Some(i)
             });
-            let size = d.tex.and_then(|t| self.textures.get(&t)?.1.as_ref().map(|e| e.1)).unwrap_or([1.0, 1.0]);
+            let size = picture.and_then(|t| self.textures.get(&t)?.1.as_ref().map(|e| e.1)).unwrap_or([1.0, 1.0]);
             let yoff = if d.halved { 0x790 as f32 } else { 0x720 as f32 };
             let xy = d.xy.map(|p| [o[0] + (p[0] - 0x6c0 as f32) * k[0], o[1] + (p[1] - yoff) * k[1]]);
-            // (the texel's alpha; the forms with another's stay as they were)
-            use crate::fight::br3::draw::{gs_blend, GsBlend};
-            let blend = match gs_blend(d.prim & 0x40 != 0, d.alpha) {
-                GsBlend::Add(None) => QuadBlend::Add,
-                GsBlend::Sub(None) if over => QuadBlend::Sub,
-                _ => QuadBlend::Alpha,
-            };
             let uv = d.uv.map(|p| [p[0] / size[0], p[1] / size[1]]);
-            let col = match d.shade {
+            let mut col = match d.shade {
                 Some(s) => s.map(|c| gs_colour(c, d.tex.is_some())),
                 None => [gs_colour(d.rgba, d.tex.is_some()); 4],
             };
+            if let Some(f) = fix {
+                col.iter_mut().for_each(|c| c[3] = f as f32 / 128.0);
+            }
             quads.push(Quad2 { xy, uv, col, tex, blend });
             depths.push(depth(d));
         }
@@ -364,7 +403,7 @@ impl FrontView {
         r.ps2_once(&once);
         let textures: Vec<&Ps2Texture> = used.iter().filter_map(|t| self.textures.get(t)?.1.as_ref().map(|e| &e.0)).collect();
         let c = m.clear_colour();
-        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + 240.0 * k[1]];
+        let clip = [o[0], o[1], o[0] + 640.0 * k[0], o[1] + FIELD[1] * k[1]];
         let items: Vec<(&Ps2Model, &Ps2Instance)> = placed.iter().filter_map(|(key, i)| Some((&self.parts.get(key)?.1.as_ref()?.0, &self.instances[*i]))).collect();
         r.frame_ps2_quads(&items, &quads, &textures, Some(clip), rects, [c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0])
     }

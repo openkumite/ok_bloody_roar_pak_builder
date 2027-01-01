@@ -205,6 +205,7 @@ impl DemoRun {
         if let Some(mf) = demo.multi {
             m.multi_fight_start(mf);
         } else if let Some(fc) = demo.fight {
+            m.watched = true;
             m.fight_start(fc);
         } else if demo.boot {
             m.boot_start();

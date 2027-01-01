@@ -317,6 +317,28 @@ impl Machine {
         self.ram.w32(0x1f5598, 1);
     }
 
+    /// The ranking tables' ten places (0x20df30 the first, 0x20df2c how many) and, for a table with no record yet (also
+    /// a save's), its first records: a time no result can beat is what an empty one has, so nothing would ever rank.
+    /// The names, fighters, times and counts are ours.
+    pub(crate) fn records_defaults(&mut self) {
+        const FIRST: [(&[u8; 3], u16); 10] = [(b"YUG", 12), (b"ALI", 1), (b"BAK", 2), (b"GAD", 4), (b"URI", 11), (b"LON", 6), (b"JEN", 5), (b"STU", 10), (b"BUS", 3), (b"SHI", 7)];
+        self.ram.w32(0x20df30, 0);
+        self.ram.w32(0x20df2c, 10);
+        for table in [0x1f5628u32, 0x1f5740, 0x1f5858] {
+            if self.ram.r16(table + 0x18) != 0 {
+                continue;
+            }
+            for (i, (name, fighter)) in (0u32..).zip(FIRST) {
+                let e = table + i * 0x1c;
+                self.ram.write(e, name);
+                self.ram.w32(e + 0xc, (10 + i) * 60 * self.frame_rate());
+                self.ram.w32(e + 0x10, 10 - i);
+                self.ram.w32(e + 0x14, 10 - i);
+                self.ram.w16(e + 0x18, fighter);
+            }
+        }
+    }
+
     /// 0x12e00c: the rank the record `a0` reaches in the ranking table of kind `a1` (0 by +0x50 unsigned, 1 by
     /// +0x38, 2 by +0x40; 0x1c-byte entries from 0x20df30 for 0x20df2c entries), or -1 (also in a demo, or for
     /// kinds 0 and 1 when the match settings are below the ranking minimums).

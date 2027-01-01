@@ -88,6 +88,8 @@ pub struct Machine {
     /// what the frame drew (`draw`), cleared at its start: its 2D and its models
     pub draws: Vec<draw::Draw2d>,
     pub draws3d: Vec<draw::Draw3d>,
+    /// the fight's common script (its data): its 2D is laid out for 480 lines (`squeeze_fight_layer`)
+    fight_layer: u32,
     /// the models the game made part of every frame's drawing: (set, matrices, one part, draw state)
     pub live_models: Vec<(u32, u32, Option<u32>, u32)>,
     /// the models' draw state (op 10.09's flags)
@@ -155,6 +157,8 @@ pub struct Machine {
     pub multi: Option<multi::MultiState>,
     // External singles use the same fighter tasks, with an external arena and referee.
     external_match: bool,
+    /// a demo's two computers fight (`demo`): no one is asked to join them
+    pub(crate) watched: bool,
     /// the 4-fighter modes' choices between their screens (`multi_menu`)
     pub multi_menu: multi_menu::MultiMenu,
 }
@@ -198,6 +202,7 @@ impl Machine {
         // loop's state 0 (0x12a9a8 1)
         m.f_119b48(1);
         m.f_12d124();
+        m.records_defaults();
         m.f_1bb310(0x001f_4b70);
         m.f_1c0d0c();
         m.f_1c131c(5, 0xc, 7);
@@ -223,6 +228,7 @@ impl Machine {
             files,
             unported: BTreeMap::new(),
             unported_calls: BTreeMap::new(),
+            fight_layer: 0,
             ti_copies: BTreeMap::new(),
             ti_versions: BTreeMap::new(),
             trace: 0,
@@ -258,6 +264,7 @@ impl Machine {
             card: memcard::Card::new(Box::new(memcard::MemoryCard::default())),
             multi: None,
             external_match: false,
+            watched: false,
             multi_menu: Default::default(),
         }
     }
@@ -295,6 +302,7 @@ impl Machine {
         self.draws.clear();
         self.draws3d.clear();
         self.tasks_message_until(0, 0);
+        self.multi_open_walls();
     }
 
     /// The game's message to every task (its broadcast; message 0 is the frame's update).
@@ -316,7 +324,7 @@ impl Machine {
         while node != head && guard < 100_000 {
             let next = self.ram.r32(node);
             let update = self.ram.r32(node + 8);
-            if update != 0 {
+            if update != 0 && self.multi_takes(node + 0x10, update, msg) {
                 self.update(update, node + 0x10, msg);
                 if n != 0 && n <= self.ram.ri32(ram_map::MESSAGE_TAKEN) {
                     return;
@@ -394,5 +402,38 @@ mod regional_tests {
             assert_eq!(m.ram.r32(round + 0x10), times[2]);
             assert_eq!(m.score_time(if pal { 3025 } else { 3630 }), (60, 50));
         }
+    }
+
+    #[test]
+    fn a_result_ranks_among_the_first_records_and_a_save_keeps_its_own() {
+        let mut m = Machine::with_ram(Default::default(), Box::new(Empty));
+        for (at, v) in [(0x1f4bb4, 3), (0x1f4be2, 2), (0x1f4be4, 2)] {
+            m.ram.w16(at, v);
+        }
+        m.records_defaults();
+        let result = 0x400000;
+        m.ram.w16(result + 0xa, 14);
+        m.ram.w32(result + 0x50, 12 * 60 * m.frame_rate());
+        assert_eq!(m.f_12e00c(result, 0), 2);
+        m.f_12e1c0(2, result, 0x1f4bb0, 0);
+        m.records_defaults();
+        assert_eq!((m.ram.r16(0x1f5628 + 2 * 0x1c + 0x18), m.ram.r16(0x1f5628 + 3 * 0x1c + 0x18)), (14, 2));
+        m.ram.w32(result + 0x50, 20 * 60 * m.frame_rate());
+        assert_eq!(m.f_12e00c(result, 0), u32::MAX);
+    }
+
+    #[test]
+    fn the_fights_layer_fits_the_lines_shown() {
+        let mut m = Machine::with_ram(Default::default(), Box::new(Empty));
+        m.display_init();
+        m.ram.wf32(ram_map::TURN_Y_SCALE, 224.0 / 480.0);
+        let (sx, sy) = (m.ram.ri16(0x1f41b8) as i32, m.ram.ri16(0x1f41ba) as i32);
+        for (y, w) in [(454, 100), (224, 640)] {
+            m.prim_scaled_uv(0, sx + 320, sy + y, 0, w, 20, [128; 4], 0, [0, 0, 1, 1]);
+        }
+        m.squeeze_fight_layer(0);
+        // the field's lines, two of the layout's to one: the gauge up from 454 / 2, the whole-width box as it was
+        let middle = |k: usize| (m.draws[k].xy[0][1] + m.draws[k].xy[3][1]) / 2.0 - 0x790 as f32;
+        assert!((middle(0) - 454.0 * 224.0 / 480.0).abs() < 0.5 && middle(1) == 112.0, "{} {}", middle(0), middle(1));
     }
 }

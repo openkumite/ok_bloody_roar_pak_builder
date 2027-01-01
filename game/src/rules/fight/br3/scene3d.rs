@@ -468,9 +468,35 @@ impl Machine {
         let matrices = (0..all).map(|i| m4(&self.ram, mats + 0x40 * i)).collect();
         let parts = self.ram.r32(model + 8);
         let hidden = (0..self.ram.r32(model + 0xc)).map(|i| self.ram.r16(parts + 0x80 * i) & 6 != 0).collect();
+        let scroll = (0..self.ram.r32(model + 0xc))
+            .map(|i| match self.ram.r32(parts + 0x80 * i + 0xc) {
+                0 => [0.0; 2],
+                packet => [self.ram.rf32(packet + 0x10), self.ram.rf32(packet + 0x14)],
+            })
+            .collect();
         let vp = m4(&self.ram, VIEW_PROJECTION);
         let lights = self.game_lights();
-        Some(super::draw::Draw3d { model, set, matrices, view_projection: vp, part, prim, hidden, alpha: self.gs_alpha, once: self.gs_test >> 14 & 3 == 1, lights })
+        Some(super::draw::Draw3d {
+            model,
+            set,
+            matrices,
+            view_projection: vp,
+            part,
+            prim,
+            hidden,
+            alpha: self.gs_alpha,
+            once: self.gs_test >> 14 & 3 == 1,
+            lights,
+            scroll,
+            fog: (prim >> 16 & 1 != 0).then(|| self.fog()),
+        })
+    }
+
+    /// The fog the arena's script set: its colour (FOGCOL) and its two factors (0x1f476c, 0x1f477c: 255 at the near end, 0
+    /// at the far one).
+    fn fog(&self) -> super::draw::Fog {
+        let c = self.gs_regs[0x3d];
+        super::draw::Fog { colour: [0, 8, 16].map(|s| (c >> s & 0xff) as f32 / 255.0), a: self.ram.rf32(0x001f_476c) / 255.0, b: self.ram.rf32(0x001f_477c) / 255.0 }
     }
 
     /// The lights as the model's header packet takes them (0x101150): the normal light matrix 0x1f4760's rows 0..2
@@ -774,4 +800,52 @@ fn slerp(a: [f32; 4], b: [f32; 4], t: f32, eps: f32) -> [f32; 4] {
         (1.0 - t, t)
     };
     std::array::from_fn(|k| a[k] * ka + b[k] * kb)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoFiles;
+    impl super::super::GameFiles for NoFiles {
+        fn read(&self, _: &str) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    #[test]
+    fn the_fog_goes_from_its_near_to_its_far() {
+        let mut m = Machine::with_ram(super::super::ram::Ram::default(), Box::new(NoFiles));
+        let record = 0x0010_0000;
+        m.ram.wf32(record + 8, 2000.0);
+        m.ram.wf32(record + 0xc, 8000.0);
+        m.f_113cdc(record, 1.0);
+        m.gs_regs[0x3d] = 0x00ff_3300;
+        let f = m.fog();
+        assert_eq!(f.colour, [0.0, 0.2, 1.0]);
+        let left = |w: f32| f.a + f.b / w;
+        assert!((left(2000.0) - 1.0).abs() < 1e-3 && left(8000.0).abs() < 1e-3, "{f:?}");
+        assert!((0.1..0.9).contains(&left(4000.0)));
+    }
+
+    #[test]
+    fn a_part_is_drawn_alone_with_its_own_scroll() {
+        let mut m = Machine::with_ram(super::super::ram::Ram::default(), Box::new(NoFiles));
+        super::super::heap::init_game(&mut m.ram);
+        // an object with a model of two empty parts
+        let (o, set, model) = (0x0010_0000, 0x0010_0100, 0x0010_0200);
+        m.ram.w32(model + 8, 0x40);
+        m.ram.w32(model + 0xc, 2);
+        m.ram.w32(set, 1);
+        m.model_setup(set, model, 0);
+        m.ram.w32(o + 0x10, set);
+        m.ram.w32(o + 0x1c, 0x0010_0800);
+        m.ram.w32(THREE_D_ON, 1);
+        let part = m.ram.r32(model + 8) + 0x80;
+        m.f_107428(part, 0.75, 0.5, 0.0);
+        m.f_10745c(part, 0.5, 0.25, 0.0);
+        m.model_draw_part(o, 1);
+        let [d] = &m.draws3d[..] else { panic!("{} drawn", m.draws3d.len()) };
+        assert_eq!((d.part, &d.scroll[..]), (Some(1), &[[0.0, 0.0], [0.25, 0.75]][..]));
+    }
 }

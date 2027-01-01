@@ -9,6 +9,7 @@
 use super::{input, saves};
 use crate::assets::br3::{Br3Data, Fighter};
 use crate::audio::Audio;
+use crate::fight::br3::demo::{Demo, DemoRun};
 use crate::fight::br3::memcard::CardStore;
 use crate::fight::br3::{GameFiles, GameImage, Machine};
 use crate::present::br3_front::FrontView;
@@ -94,6 +95,8 @@ pub(super) struct Br3App {
     /// OKB_BR3PAD (`fight::br3::menu::pad_script`) and the front end's frame count
     pad_script: Vec<(u64, u16)>,
     front_frame: u64,
+    /// OKB_BR3DEMO: a demo's text (`fight::br3::demo`, `;` between its lines) that starts the game and plays the pads
+    demo: Option<DemoRun>,
     /// the touch controls have the target button
     target_button: bool,
 }
@@ -190,6 +193,7 @@ pub(super) fn create(cfg: Br3Config, rate: f64) -> Br3App {
         taps: [0; 4],
         pad_script: crate::base::env::var("BR3PAD").map(|t| crate::fight::br3::menu::pad_script(&t)).unwrap_or_default(),
         front_frame: 0,
+        demo: None,
         target_button: false,
     };
     app.start_game();
@@ -281,8 +285,10 @@ impl Br3App {
                 }
                 m.cpu_entropy = crate::clock_seed() | 1;
                 m.cpu_variety = std::env::var("OKB_BR3CPUVARIETY").ok().and_then(|v| v.parse().ok()).unwrap_or(2).min(4);
+                self.demo = crate::base::env::var("BR3DEMO").ok().and_then(|t| Demo::parse(&t.replace(';', "\n")).map_err(|e| log::error!("br3: {e}")).ok()).map(|d| DemoRun::start(d, &mut m));
                 // OKB_BR3START=select: the character select first (for comparing the screen)
                 let first = match std::env::var("OKB_BR3START").as_deref() {
+                    _ if self.demo.is_some() => 1,
                     Ok("select") => m.select_start(),
                     // OKB_BR3START=fight (OKB_BR3FIGHT=p1,p2,stage as br3vm's): a fight straight away
                     Ok("fight") => {
@@ -415,7 +421,10 @@ impl Br3App {
         if !self.clock.tick(m.frame_rate()) {
             return;
         }
-        m.front_frame();
+        match &mut self.demo {
+            Some(run) => run.step(m),
+            None => m.front_frame(),
+        }
         let target = m.multi_switches_targets();
         if std::mem::replace(&mut self.target_button, target) != target {
             super::shell::touch_buttons(target);
@@ -427,7 +436,9 @@ impl Br3App {
         let keys = self.keys.sample(versus);
         // pads 3 and 4: the third and fourth gamepads (the 4-fighter modes' players), there while a gamepad has that player
         let port = |k: usize| d.pads[k].map(|_| pads[k]);
-        m.pads_update([Some(keys[0] | pads[0] | scripted), Some(keys[1] | pads[1]), port(2), port(3)]);
+        if self.demo.is_none() {
+            m.pads_update([Some(keys[0] | pads[0] | scripted), Some(keys[1] | pads[1]), port(2), port(3)]);
+        }
         self.front_frame += 1;
         // the frame's sound commands to the driver (the music too unless it is off: M, OKB_MUTE)
         let music = self.music;

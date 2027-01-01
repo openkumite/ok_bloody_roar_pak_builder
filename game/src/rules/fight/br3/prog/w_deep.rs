@@ -3696,41 +3696,9 @@ impl Machine {
     /// 0x10c1b0, 0x25: 0x10c9c4) set each triangle's facing sign in the packet from the bone matrices a2 (0x40
     /// bytes each). The other commands only move the cursors (0x1b 0x10c900, 0x1c 0x10c960, 0x1f 0x10c92c, 0x20
     /// 0x10c994, 0x26 0x10cd70, 0x28 0x10ac28); an unknown command (0x10cda0's table at 0x1fb670) leaves both.
-    /// The facing signs are the packet's (the VU1 program's input); the engine draws from the model itself and
-    /// builds no packet (the part's +0xc stays 0), so nothing of the engine reads them. With no packet (a0 0) the
-    /// function does nothing: the program always has one, and its writes would land in the RAM's first pages.
-    pub(crate) fn f_10cda0(&mut self, a0: u32, a1: u32, a2: u32) {
-        if a0 == 0 {
-            return;
-        }
-        let sp = frame_enter(&mut self.ram, 0x60);
-        let s3 = a1;
-        let s1 = a2;
-        let mut s0 = self.ram.r32(s3 + 4);
-        self.ram.w32(sp, a0);
-        self.ram.w32(sp + 4, a0);
-        self.f_10ac48(sp);
-        self.ram.w32(sp + 4, self.ram.r32(sp));
-        let mut s2 = 0i32;
-        while s2 < self.ram.r16(s3 + 2) as i32 {
-            match self.ram.r8(s0) {
-                0x18 => s0 = self.f_10c558(sp, s0, s1),
-                0x1a => s0 = self.f_10c1b0(sp, s0, s1),
-                0x1b => s0 = self.f_10c900(sp, s0),
-                0x1c => s0 = self.f_10c960(sp, s0),
-                0x1f => s0 = self.f_10c92c(sp, s0),
-                0x20 => s0 = self.f_10c994(sp, s0),
-                0x25 => s0 = self.f_10c9c4(sp, s0, s1),
-                0x26 => s0 = self.f_10cd70(sp, s0),
-                0x28 => s0 = self.f_10ac28(sp, s0 + 0x10, s0),
-                _ => {}
-            }
-            self.ram.w32(sp + 4, self.ram.r32(sp));
-            s2 += 1;
-        }
-        self.ram.w32(sp, self.ram.r32(sp).wrapping_add(0x10));
-        frame_leave(&mut self.ram, sp, 0x60);
-    }
+    /// The facing signs are the packet's (the VU1 program's input); the engine draws from the model itself and keeps
+    /// only a packet's start (`model_setup`), so nothing is done here: the writes would land past it.
+    pub(crate) fn f_10cda0(&mut self, _a0: u32, _a1: u32, _a2: u32) {}
 
     /// 0x10ac48: the packet cursor *a0 past its header (0x30 bytes).
     pub(crate) fn f_10ac48(&mut self, a0: u32) {
